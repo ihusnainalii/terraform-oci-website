@@ -96,8 +96,16 @@ What was built, in order: why each step, what it produced, and where it leads.
 - **Why:** running everything as the tenancy admin in the root compartment means one leaked key can do anything. Compartments plus a scoped policy limit the blast radius, and budgets catch surprise costs.
 - **Learned:** see section 3. Resources live in compartments, users and groups live in the tenancy, and policies connect the two. IAM changes only work in the **home region**.
 
+### Step 9: Connected and bootstrapped (first real apply)
+- **Did:** wrote `~/.oci/config` from the Console's *Configuration file preview* and pointed `key_file` at the key in `~/.oci`. Confirmed the key's fingerprint matches the Console. Then applied `bootstrap/`: 2 compartments, group, policy, 2 budgets, 2 alert rules.
+- **Why:** everything else needs a compartment to live in and an authenticated CLI to deploy from.
+- **Learned:**
+  - `oci iam region-subscription list` shows which region is the **home region** (here `me-dubai-1`).
+  - Right after a new API key or compartment is created, some calls fail with **`401-NotAuthenticated`** for a minute or two while it propagates. Re-running `terraform apply` finishes the job, and Terraform only creates what's still missing.
+  - A separate SSH key for the servers (`~/.ssh/oci_three_tier`) keeps it apart from your Git keys.
+
 ### Where this goes next
-1. **Apply it:** follow section 0, then confirm the site URL and the LB round-robin.
+1. **Apply it:** `terraform apply` in the root (website) and `three-tier/`, then confirm the site URL and the LB round-robin.
 2. **Real domain + certificate:** Let's Encrypt cert on the LB, DNS records pointing at it (section 6).
 3. **CDN** in front of the bucket and LB (section 7).
 4. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
@@ -279,13 +287,15 @@ sequenceDiagram
 ### Deploy
 
 1. Run `bootstrap/` (section 3) and copy the `three-tier` compartment OCID.
-2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; `cat ~/.ssh/id_ed25519.pub` for `ssh_public_key`, or create one with `ssh-keygen -t ed25519`).
+2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; for `ssh_public_key` create a dedicated key with `ssh-keygen -t ed25519 -f ~/.ssh/oci_three_tier` and paste `~/.ssh/oci_three_tier.pub`).
 3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
 4. Open `app_url` and refresh: the hostname changes as the LB round-robins.
 
 SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p` proves the app → DB path.
 
 ### Gotchas
+- `401-NotAuthenticated` right after creating an API key or compartment: wait a minute and re-run. It's propagation delay, not a wrong key.
+- `admin_cidr` is your current public IP. If your IP changes (new Wi-Fi, ISP reconnect), update it and `apply`, or the Bastion will refuse you.
 - `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
 - `terraform.tfstate` contains the DB password and the self-signed key. It's git-ignored, so keep it that way.
