@@ -1,113 +1,210 @@
-# Coming-soon page on Oracle Cloud (OCI) with Terraform
+# Oracle Cloud (OCI) with Terraform: coming-soon site + 3-tier stack
 
-`index.html` is uploaded to a public **Object Storage** bucket (OCI's S3). No servers, fits in Always Free.
+Two independent Terraform projects:
+
+| Folder | What it builds | Cost |
+|---|---|---|
+| `/` (root) | Animated coming-soon page (`index.html`) in a public Object Storage bucket | Always Free |
+| `three-tier/` | HTTPS Load Balancer → auto-scaled app VMs → private MySQL, inside one VCN | Always Free defaults |
+
+---
 
 ## 1. Access OCI from your Mac
 
-OCI uses an **API signing key** (not access key/secret like AWS).
+OCI uses an **API signing key** (a key pair), not an access key + secret like AWS.
 
 ```bash
 brew install oci-cli
-oci setup config          # asks for user OCID, tenancy OCID, region; generates ~/.oci/oci_api_key.pem
+oci setup config          # asks for user OCID, tenancy OCID, region; creates ~/.oci/oci_api_key.pem
 ```
 
-- **User OCID**: Console → profile icon (top right) → My profile → OCID
+- **User OCID**: Console → profile icon → My profile → OCID
 - **Tenancy OCID**: profile icon → Tenancy → OCID
-- Upload the **public** key: My profile → API keys → Add API key → Paste `~/.oci/oci_api_key_public.pem`
-
-Check it works:
+- Upload the **public** key: My profile → API keys → Add API key → paste `~/.oci/oci_api_key_public.pem`
 
 ```bash
-oci os ns get             # prints your Object Storage namespace
+oci os ns get             # works = you're connected
 ```
 
-Terraform reads the same `~/.oci/config` file, so nothing else is needed.
+Terraform reads the same `~/.oci/config`, so nothing else is needed.
 
-## 2. Deploy
+```mermaid
+flowchart LR
+  mac["Your Mac<br/>~/.oci/config + private key"] -- "signed API calls" --> api["OCI API<br/>(region endpoint)"]
+  console["OCI Console"] -. "you upload the public key once" .-> api
+  tf["terraform / oci CLI"] --> mac
+```
+
+---
+
+## 2. Coming-soon page (root folder)
+
+```mermaid
+flowchart LR
+  dev["Your Mac<br/>terraform apply"] -- "upload index.html" --> bucket[("Object Storage<br/>public bucket")]
+  user["Visitor"] -- "HTTPS GET" --> bucket
+```
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # put your region + tenancy OCID in it
-terraform init
-terraform plan
-terraform apply
+cp terraform.tfvars.example terraform.tfvars   # region + tenancy OCID
+terraform init && terraform apply              # prints the page URL
 ```
 
-`terraform apply` prints `url` — open it. Edit `index.html` and re-run `apply` to update. `terraform destroy` removes everything.
+Edit `index.html` (launch date is `LAUNCH` in the `<script>`), then re-run `terraform apply`. The bucket URL is already HTTPS. For your own domain on HTTPS, see section 5 (CDN).
 
-**Limits of this approach:** the URL is the long `objectstorage.<region>.oraclecloud.com/...` one. For a custom domain with HTTPS, put Cloudflare (free) or an OCI Load Balancer in front of it.
+---
 
-## 3. AWS 3-tier → OCI mapping
+## 3. 3-tier stack (`three-tier/`)
+
+### Architecture
+
+```mermaid
+flowchart TB
+  user(["Visitors"]) -- "HTTPS 443<br/>(80 → 301 → 443)" --> igw["Internet Gateway"]
+
+  subgraph vcn["VCN 10.0.0.0/16"]
+    subgraph pub["Public subnet 10.0.1.0/24"]
+      lb["Load Balancer (flexible, 10 Mbps)<br/>TLS terminates here"]
+    end
+    subgraph app["App subnet 10.0.2.0/24 (private)"]
+      vm1["App VM · FD-1<br/>nginx"]
+      vm2["App VM · FD-2<br/>nginx"]
+      vm3["App VM · FD-3<br/>(autoscale, CPU > 70%)"]
+      bastion["Bastion service"]
+    end
+    subgraph db["DB subnet 10.0.3.0/24 (private)"]
+      mysql[("MySQL HeatWave")]
+    end
+    nat["NAT Gateway"]
+    sgw["Service Gateway"]
+  end
+
+  igw --> lb
+  lb -- "HTTP 80" --> vm1 & vm2
+  lb -.-> vm3
+  vm1 & vm2 -- "3306" --> mysql
+  bastion -. "SSH 22" .-> vm1
+  vm1 & vm2 -. "package updates" .-> nat
+  vm1 & vm2 -. "OCI services" .-> sgw
+  admin(["You (admin_cidr only)"]) -. "managed SSH session" .-> bastion
+```
+
+### Firewall rules (Network Security Groups)
+
+```mermaid
+flowchart LR
+  internet(("0.0.0.0/0")) -- "80, 443" --> lbn["lb-nsg"]
+  lbn -- "80" --> appn["app-nsg"]
+  appsub(("app subnet<br/>(Bastion)")) -- "22" --> appn
+  appn -- "3306, 33060" --> dbn["db-nsg"]
+```
+
+Nothing else gets in: the VCN's default security list (which normally allows SSH from anywhere) is stripped to egress-only + ICMP path-MTU.
+
+### Request flow (HTTPS)
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant LB as Load Balancer
+  participant VM as App VM
+  participant DB as MySQL
+  B->>LB: http://ip
+  LB-->>B: 301 → https://ip
+  B->>LB: TLS handshake (certificate on LB)
+  B->>LB: GET / (encrypted)
+  LB->>VM: GET / (HTTP, inside private VCN)
+  VM->>DB: query (MySQL, TLS by default)
+  DB-->>VM: rows
+  VM-->>LB: 200 HTML
+  LB-->>B: 200 HTML (encrypted)
+```
+
+### Deploy
+
+1. Console → Identity → Compartments → **Create** `three-tier`, copy its OCID.
+2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` + `/32` for `admin_cidr`).
+3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
+4. Open `app_url`. Refresh: the hostname changes as the LB round-robins.
+
+SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there `mysql -h <db_private_ip> -u admin -p` proves app → DB.
+
+### HTTPS certificate
+
+All browser traffic is HTTPS: port 80 only answers with a `301` redirect to 443, and TLS terminates at the Load Balancer.
+
+- **No domain yet (default)**: Terraform generates a **self-signed** cert. Traffic is encrypted, but the browser shows a warning.
+- **Your own domain**: get a real cert and point Terraform at it:
+
+  ```bash
+  brew install certbot
+  sudo certbot certonly --manual --preferred-challenges dns -d www.example.com
+  # add the TXT record it shows at your DNS provider, then:
+  ```
+  ```hcl
+  # terraform.tfvars
+  tls_cert_file = "/etc/letsencrypt/live/www.example.com/fullchain.pem"
+  tls_key_file  = "/etc/letsencrypt/live/www.example.com/privkey.pem"
+  ```
+  Then `terraform apply` and create an `A` record `www.example.com → <LB IP>`. Let's Encrypt certs last 90 days: renew, then `apply` again (the cert name follows its hash, so OCI swaps it without downtime).
+
+LB → VM traffic stays HTTP inside the private VCN, the usual setup (same as AWS ALB → EC2). If you need end-to-end encryption, add `ssl_configuration` to the backend set and serve TLS from nginx.
+
+The self-signed private key lives in `terraform.tfstate`. That file is git-ignored. Don't commit it.
+
+### Gotchas
+- `Out of host capacity` on A1 = no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
+- `terraform destroy` removes everything except the compartment (delete that in the Console).
+
+---
+
+## 4. AWS → OCI cheat sheet
 
 | Concept | AWS | OCI |
 |---|---|---|
 | Account | Account / Organization | **Tenancy** |
 | Resource grouping + IAM boundary | Accounts / tags | **Compartments** |
-| Zones | Availability Zones | **Availability Domains** (+ Fault Domains; many regions have 1 AD, so spread over 3 FDs) |
+| Zones | Availability Zones | **Availability Domains** + **Fault Domains** (many regions have 1 AD) |
 | Network | VPC | **VCN** |
-| Subnet | Subnet (per AZ) | Subnet (**regional**: spans all ADs) |
-| Internet | Internet Gateway | Internet Gateway |
-| Private egress | NAT Gateway | NAT Gateway |
+| Subnet | Per AZ | **Regional** (spans all ADs) |
+| Internet / private egress | IGW / NAT GW | Internet Gateway / NAT Gateway |
 | Reach S3 privately | VPC Gateway Endpoint | **Service Gateway** |
-| Firewall per instance | Security Group | **Network Security Group (NSG)** |
-| Firewall per subnet | NACL | **Security List** |
-| L7 load balancer | ALB | **Load Balancer** (flexible shape) |
-| L4 load balancer | NLB | Network Load Balancer |
+| Instance firewall | Security Group | **Network Security Group** |
+| Subnet firewall | NACL | **Security List** |
+| L7 / L4 load balancer | ALB / NLB | **Load Balancer** / Network Load Balancer |
 | VM | EC2 | **Compute Instance** |
 | Auto Scaling | Launch Template + ASG | **Instance Configuration + Instance Pool + Autoscaling Config** |
-| Managed DB | RDS MySQL / Postgres | **MySQL HeatWave** / OCI Database with PostgreSQL / Autonomous DB |
+| Managed DB | RDS | **MySQL HeatWave** / PostgreSQL / Autonomous DB |
 | Object storage | S3 | Object Storage |
-| DNS | Route 53 | OCI DNS |
-| TLS certs | ACM | Certificates |
+| CDN | CloudFront | **none native**: Cloudflare / Akamai (see below) |
+| DNS / TLS certs | Route 53 / ACM | OCI DNS / Certificates |
 | Secrets / keys | Secrets Manager / KMS | **Vault** |
 | SSH jump box | Bastion EC2 / SSM | **Bastion service** |
 | Metrics / logs | CloudWatch | Monitoring + Logging |
-| Terraform | `hashicorp/aws` | `oracle/oci` |
+| WAF | AWS WAF | OCI WAF (attaches to the LB) |
 
-### The 3-tier layout on OCI
+---
 
+## 5. CloudFront and a private ALB on OCI
+
+**OCI has no CloudFront.** The usual setups:
+
+| Option | How | Notes |
+|---|---|---|
+| **Cloudflare** (recommended) | Point your domain's DNS at Cloudflare, proxy (orange cloud) to the LB IP or bucket | Free tier: CDN, caching, HTTPS, DDoS, WAF |
+| Akamai | Through OCI Marketplace / Akamai directly | Enterprise, paid |
+| OCI WAF | `oci_waf_web_app_firewall` on the LB | Firewall only, **no caching** |
+
+**Private load balancer** (like an internal ALB behind CloudFront VPC origins): set `is_private = true` on `oci_load_balancer_load_balancer` and put it in a private subnet. It then has no public IP, so something public has to reach it:
+
+```mermaid
+flowchart LR
+  user(["Visitors"]) -- HTTPS --> cf["Cloudflare edge<br/>(CDN + TLS)"]
+  cf -- "Cloudflare Tunnel<br/>(outbound from VCN)" --> cfd["cloudflared VM<br/>private subnet"]
+  cfd --> plb["Private LB<br/>is_private = true"]
+  plb --> vms["App VMs"]
+  vms --> db[("MySQL")]
 ```
-Internet
-   │
-[Internet Gateway]
-   │
-┌─ VCN 10.0.0.0/16 ─────────────────────────────────────────────┐
-│  Public subnet 10.0.1.0/24     → Load Balancer  (NSG: 443 from 0.0.0.0/0)
-│        │
-│  Private subnet 10.0.2.0/24    → App VMs in an Instance Pool
-│        │                         (NSG: 8080 from LB NSG only)
-│        │                         egress via NAT Gateway, OCI services via Service Gateway
-│        │
-│  Private subnet 10.0.3.0/24    → MySQL HeatWave / Autonomous DB
-│                                  (NSG: 3306 from app NSG only)
-└───────────────────────────────────────────────────────────────┘
-SSH to private VMs: OCI Bastion service (no public IPs on app/db)
-```
 
-In Terraform terms, the resource chain is:
-
-1. `oci_identity_compartment` – a home for the project
-2. `oci_core_vcn`, `oci_core_internet_gateway`, `oci_core_nat_gateway`, `oci_core_service_gateway`
-3. `oci_core_route_table` ×2 (public → IGW, private → NAT + SGW)
-4. `oci_core_subnet` ×3 (public has `prohibit_public_ip_on_vnic = false`, private ones `true`)
-5. `oci_core_network_security_group` + `..._security_rule` per tier (LB → app → DB)
-6. `oci_core_instance_configuration` → `oci_core_instance_pool` → `oci_autoscaling_auto_scaling_configuration`
-7. `oci_load_balancer_load_balancer` + `_backend_set` + `_listener` (instance pool attaches itself via `load_balancers {}`)
-8. `oci_mysql_mysql_db_system` (or `oci_database_autonomous_database`)
-
-**Always Free** covers a real version of this: 1 flexible Load Balancer (10 Mbps), Ampere A1 VMs (4 OCPU / 24 GB total), 2 Autonomous Databases, 20 GB Object Storage.
-
-## 4. Deploy the 3-tier stack (`three-tier/`)
-
-Everything above is built in [`three-tier/main.tf`](three-tier/main.tf): VCN + 3 subnets, IGW/NAT/Service Gateway, NSGs (LB → app → DB), a flexible Load Balancer, an auto-scaled Instance Pool of Oracle Linux 9 VMs running nginx ([`cloud-init.sh`](three-tier/cloud-init.sh)), MySQL HeatWave, and a Bastion. Defaults fit Always Free.
-
-1. Console → Identity → Compartments → **Create** `three-tier` and copy its OCID (keeps it separate and easy to clean up).
-2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` gives your IP for `admin_cidr`).
-3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
-4. Open `app_url` and refresh: the hostname changes as the LB round-robins between VMs.
-
-SSH to an app VM (no public IPs): Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the SSH command it gives you. From there, `mysql -h <db_private_ip> -u admin -p` proves the app → DB path.
-
-**Gotchas**
-- `Out of host capacity` on A1 = free ARM capacity is gone in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, ~cents/hour).
-- HTTP only. For HTTPS add a certificate (`oci_load_balancer_certificate` or the Certificates service) and a 443 listener.
-- `terraform destroy` removes it all. The compartment stays; delete it in the Console if you want.
+- **Cloudflare Tunnel** (closest to CloudFront + private ALB): a small `cloudflared` VM in a private subnet connects *outbound* to Cloudflare through the NAT. Nothing in the VCN has a public IP and no inbound 443 is opened. Needs a domain on Cloudflare.
+- **Public NLB → private LB**: a public Network Load Balancer forwards 443 to the private LB. No CDN, but the L7 LB stays private.

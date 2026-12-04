@@ -4,181 +4,269 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Coming Soon</title>
-  <meta name="description" content="Something new is launching soon.">
+  <meta name="description" content="Something good is on its way.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #0f0f23;
-      --fg: #f8fafc;
-      --muted: #94a3b8;
-      --card: rgba(27, 27, 48, .6);
-      --border: rgba(129, 140, 248, .22);
-      --indigo: #4338ca;
-      --violet: #7c3aed;
-      --gold: #eab308;
-      --ease-out: cubic-bezier(.16, 1, .3, 1);
+      --paper: #f3efe6;
+      --ink: #161513;
+      --ink-soft: #57534e;
+      --line: rgba(22, 21, 19, .14);
+      --accent: #b8360b;
+      --ease: cubic-bezier(.22, 1, .36, 1);
     }
     * { box-sizing: border-box; }
-    html, body { height: 100%; }
     body {
-      margin: 0; min-height: 100vh; overflow-x: hidden;
-      display: grid; place-items: center; padding: 2rem 1.25rem;
-      font: 400 1rem/1.6 "DM Sans", system-ui, sans-serif;
-      color: var(--fg); background: var(--bg);
+      margin: 0;
+      font: 400 1rem/1.6 Manrope, system-ui, sans-serif;
+      color: var(--ink); background: var(--paper);
+      overflow-x: hidden;
+    }
+    /* paper grain */
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35; z-index: 10;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     }
 
-    /* ---------- background ---------- */
-    .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-    .blob {
-      position: absolute; width: 55vmax; height: 55vmax; border-radius: 50%;
-      filter: blur(90px); opacity: .45; will-change: transform;
+    .screen {
+      min-height: 100vh; min-height: 100dvh;
+      display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);
     }
-    .blob.a { background: var(--indigo); top: -20vmax; left: -15vmax; animation: drift-a 22s ease-in-out infinite alternate; }
-    .blob.b { background: var(--violet); bottom: -25vmax; right: -15vmax; animation: drift-b 26s ease-in-out infinite alternate; }
-    .blob.c { background: var(--gold); width: 22vmax; height: 22vmax; opacity: .16; top: 45%; left: 55%; animation: drift-c 18s ease-in-out infinite alternate; }
-    @keyframes drift-a { to { transform: translate(18vw, 14vh) scale(1.15); } }
-    @keyframes drift-b { to { transform: translate(-16vw, -12vh) scale(1.1); } }
-    @keyframes drift-c { to { transform: translate(-30vw, -25vh) scale(.8); } }
+    header, .hero, .stats, .how { width: min(100% - 2.5rem, 1180px); margin-inline: auto; }
 
-    .grid {
-      position: absolute; inset: 0;
-      background-image:
-        linear-gradient(rgba(148, 163, 184, .07) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, .07) 1px, transparent 1px);
-      background-size: 56px 56px;
-      mask-image: radial-gradient(ellipse at center, #000 20%, transparent 70%);
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 1.5rem 0; border-bottom: 1px solid var(--line);
+      font-size: .85rem; letter-spacing: .04em; text-transform: uppercase;
     }
-    /* pointer spotlight, position set by JS */
-    .spot {
-      position: absolute; inset: 0;
-      background: radial-gradient(600px circle at var(--x, 50%) var(--y, 40%), rgba(234, 179, 8, .08), transparent 60%);
-      transition: opacity .4s;
-    }
+    .brand { font-weight: 700; letter-spacing: .12em; }
+    .status { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink-soft); }
+    .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.6s steps(2, jump-none) infinite; }
+    @keyframes blink { 50% { opacity: .25; } }
 
-    /* ---------- content ---------- */
-    main { width: min(100%, 760px); text-align: center; }
+    /* ---------- hero ---------- */
+    .hero { position: relative; align-self: center; padding: clamp(3rem, 9vh, 6rem) 0 3rem; }
 
-    .badge {
-      display: inline-flex; align-items: center; gap: .55rem;
-      padding: .4rem .9rem; border: 1px solid var(--border); border-radius: 999px;
-      background: var(--card); backdrop-filter: blur(8px);
-      font-size: .85rem; color: var(--muted); letter-spacing: .02em;
-    }
-    .dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
-    .dot::after {
-      content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--gold);
-      animation: ping 1.8s var(--ease-out) infinite;
-    }
-    @keyframes ping { to { transform: scale(3); opacity: 0; } }
+    .eyebrow { margin: 0 0 1.25rem; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
 
     h1 {
-      margin: 1.5rem 0 1rem;
-      font: 700 clamp(2.75rem, 9vw, 5.5rem)/1.02 "Space Grotesk", system-ui, sans-serif;
-      letter-spacing: -.045em;
+      margin: 0; max-width: 11ch;
+      font: 400 clamp(3.4rem, 11.5vw, 9.5rem)/.92 "Instrument Serif", Georgia, serif;
+      letter-spacing: -.025em;
     }
-    h1 .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; }
-    h1 .word > span { display: inline-block; transform: translateY(105%); animation: rise .9s var(--ease-out) forwards; }
-    h1 .accent { color: var(--gold); }
+    h1 em { color: var(--accent); }
+    .line { display: block; overflow: hidden; padding-bottom: .06em; }
+    .line > span { display: inline-block; transform: translateY(110%); animation: rise 1.1s var(--ease) forwards; }
     @keyframes rise { to { transform: none; } }
 
-    .lead { max-width: 34rem; margin: 0 auto; color: var(--muted); font-size: clamp(1rem, 2.4vw, 1.15rem); }
+    .lead { max-width: 30rem; margin: 2rem 0 0; font-size: clamp(1rem, 1.6vw, 1.125rem); color: var(--ink-soft); }
 
-    .fade { opacity: 0; transform: translateY(14px); animation: fade-up .8s var(--ease-out) forwards; }
-    @keyframes fade-up { to { opacity: 1; transform: none; } }
+    .reveal { opacity: 0; transform: translateY(16px); animation: up .9s var(--ease) forwards; }
+    @keyframes up { to { opacity: 1; transform: none; } }
 
-    .countdown { display: flex; justify-content: center; gap: clamp(.5rem, 2.5vw, 1rem); margin: 2.75rem 0 0; padding: 0; list-style: none; }
-    .unit {
-      min-width: clamp(68px, 18vw, 104px); padding: 1rem .5rem .8rem;
-      border: 1px solid var(--border); border-radius: 18px;
-      background: var(--card); backdrop-filter: blur(10px);
-      transition: transform .3s var(--ease-out), border-color .3s;
+    /* rotating badge */
+    .badge {
+      position: absolute; right: 0; top: 50%; width: clamp(120px, 16vw, 190px); aspect-ratio: 1;
+      margin-top: calc(clamp(120px, 16vw, 190px) / -2); display: grid; place-items: center;
     }
-    .unit:hover { transform: translateY(-4px); border-color: rgba(234, 179, 8, .5); }
+    .badge > svg { position: absolute; inset: 0; width: 100%; height: 100%; animation: spin 18s linear infinite; }
+    .badge text { font: 700 10.5px Manrope, sans-serif; letter-spacing: .32em; text-transform: uppercase; fill: var(--ink); }
+    .badge .core {
+      width: 42%; aspect-ratio: 1; border-radius: 50%; background: var(--accent);
+      display: grid; place-items: center; color: var(--paper);
+      transition: transform .5s var(--ease);
+    }
+    .badge:hover .core { transform: rotate(-45deg) scale(1.08); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ---------- countdown ---------- */
+    .stats {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      margin: 0 auto 2.5rem; padding: 0; list-style: none;
+      border-top: 1px solid var(--line);
+    }
+    .stat { padding: 1.25rem 0 0 clamp(.75rem, 2vw, 1.5rem); border-left: 1px solid var(--line); }
+    .stat:first-child { border-left: 0; padding-left: 0; }
     .num {
-      display: block; height: 1.15em; overflow: hidden;
-      font: 700 clamp(1.75rem, 6vw, 2.75rem)/1.15 "Space Grotesk", system-ui, sans-serif;
+      display: block; height: 1em; overflow: hidden;
+      font: 400 clamp(2.5rem, 7vw, 5rem)/1 "Instrument Serif", Georgia, serif;
       font-variant-numeric: tabular-nums;
     }
     .num > span { display: block; }
-    .num > span.tick { animation: tick .45s var(--ease-out); }
-    @keyframes tick { from { transform: translateY(-100%); opacity: 0; } }
-    .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+    .num > .tick { animation: roll .6s var(--ease); }
+    @keyframes roll { from { transform: translateY(100%); } }
+    .label { display: block; margin-top: .5rem; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+    .live { grid-column: 1 / -1; padding-top: 1.25rem; font: italic 400 clamp(2rem, 5vw, 3.5rem) "Instrument Serif", serif; color: var(--accent); }
 
-    .live { margin-top: 2.75rem; font: 500 1.25rem "Space Grotesk", sans-serif; color: var(--gold); }
 
-    .progress { margin: 2.5rem auto 0; width: min(100%, 340px); }
-    .bar { height: 4px; border-radius: 4px; background: rgba(148, 163, 184, .15); overflow: hidden; }
-    .bar > i {
-      display: block; height: 100%; width: var(--p, 0%); border-radius: inherit;
-      background: linear-gradient(90deg, var(--indigo), var(--gold));
-      transition: width 1.6s var(--ease-out);
+    /* ---------- diagrams ---------- */
+    .how { padding: clamp(4rem, 10vw, 7rem) 0 5rem; }
+    .how h2 { margin: 0 0 3rem; font: 400 clamp(2.5rem, 6vw, 4.5rem)/1 "Instrument Serif", Georgia, serif; letter-spacing: -.02em; }
+    .how h2 em { color: var(--accent); }
+    figure { margin: 0 0 4rem; }
+    figcaption { display: flex; gap: 1rem; align-items: baseline; margin-bottom: 1.25rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+    figcaption b { font: italic 400 1.6rem "Instrument Serif", serif; white-space: nowrap; }
+    figcaption span { color: var(--ink-soft); font-size: .9rem; }
+    .dg { display: block; width: 100%; height: auto; font-family: Manrope, sans-serif; }
+    .dg .box { fill: #fbf9f4; stroke: var(--ink); stroke-width: 1.25; }
+    .dg .hot { fill: var(--ink); }
+    .dg .hot + text, .dg .hot ~ .on-ink { fill: var(--paper); }
+    .dg .zone { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-dasharray: 4 4; }
+    .dg .t { font-size: 14px; font-weight: 700; fill: var(--ink); }
+    .dg .s { font-size: 11.5px; fill: var(--ink-soft); }
+    .dg .z { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; fill: var(--ink-soft); }
+    .dg .on-ink { fill: var(--paper); }
+    .dg .wire { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-dasharray: 7 6; animation: flow 1.2s linear infinite; }
+    .dg .wire.quiet { stroke: var(--ink-soft); stroke-dasharray: 2 5; animation-duration: 2.4s; }
+    .dg .lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; fill: var(--accent); }
+    @keyframes flow { to { stroke-dashoffset: -26; } }
+
+    @media (max-width: 760px) {
+      .badge { position: relative; top: auto; margin-top: 2.5rem; }
+      .stats { grid-template-columns: repeat(2, 1fr); row-gap: 1.25rem; }
+      .stat:nth-child(3) { border-left: 0; padding-left: 0; }
     }
-    .progress p { margin: .6rem 0 0; font-size: .8rem; color: var(--muted); }
-
-    footer { margin-top: 3.5rem; font-size: .8rem; color: var(--muted); }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
-      h1 .word > span, .fade { transform: none; opacity: 1; }
+      .line > span, .reveal { transform: none; opacity: 1; }
     }
   </style>
 </head>
 <body>
-  <div class="bg" aria-hidden="true">
-    <div class="blob a"></div><div class="blob b"></div><div class="blob c"></div>
-    <div class="grid"></div>
-    <div class="spot"></div>
-  </div>
+ <div class="screen">
+  <header class="reveal" style="animation-delay:.05s">
+    <span class="brand">New website</span>
+    <span class="status"><i aria-hidden="true"></i>In the works</span>
+  </header>
 
-  <main>
-    <span class="badge fade" style="animation-delay:.1s"><span class="dot" aria-hidden="true"></span>Launching soon</span>
+  <main class="hero">
+    <p class="eyebrow reveal" style="animation-delay:.15s">A new website is launching</p>
 
-    <h1 aria-label="Something new is coming">
-      <span class="word"><span style="animation-delay:.2s">Something</span></span>
-      <span class="word"><span style="animation-delay:.32s">new</span></span>
-      <span class="word"><span style="animation-delay:.44s">is</span></span>
-      <span class="word"><span class="accent" style="animation-delay:.56s">coming.</span></span>
+    <h1>
+      <span class="line"><span style="animation-delay:.25s">Something</span></span>
+      <span class="line"><span style="animation-delay:.38s"><em>good</em> is on</span></span>
+      <span class="line"><span style="animation-delay:.51s">its way.</span></span>
     </h1>
 
-    <p class="lead fade" style="animation-delay:.8s">We're putting the finishing touches on something we think you'll love. Check back soon.</p>
+    <p class="lead reveal" style="animation-delay:.85s">We're putting the last pieces in place. It won't be long now, so check back soon.</p>
 
-    <ol class="countdown fade" id="countdown" style="animation-delay:1s" aria-label="Time until launch">
-      <li class="unit"><span class="num" data-u="d"><span>00</span></span><span class="label">Days</span></li>
-      <li class="unit"><span class="num" data-u="h"><span>00</span></span><span class="label">Hours</span></li>
-      <li class="unit"><span class="num" data-u="m"><span>00</span></span><span class="label">Minutes</span></li>
-      <li class="unit"><span class="num" data-u="s"><span>00</span></span><span class="label">Seconds</span></li>
-    </ol>
-    <p class="live" id="live" hidden>We're live!</p>
-
-    <div class="progress fade" style="animation-delay:1.2s">
-      <div class="bar"><i id="bar"></i></div>
-      <p id="pct">Building…</p>
+    <div class="badge reveal" style="animation-delay:1s" aria-hidden="true">
+      <svg viewBox="0 0 200 200">
+        <defs><path id="circle" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs>
+        <text><textPath href="#circle">Coming soon · Coming soon · Coming soon ·</textPath></text>
+      </svg>
+      <span class="core">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8 7h9v9"/></svg>
+      </span>
     </div>
-
-    <footer class="fade" style="animation-delay:1.4s">&copy; <span id="year"></span> · Hosted on Oracle Cloud</footer>
   </main>
 
+  <div>
+    <ol class="stats reveal" id="countdown" style="animation-delay:1.1s" aria-label="Time until launch">
+      <li class="stat"><span class="num" data-u="d"><span>00</span></span><span class="label">Days</span></li>
+      <li class="stat"><span class="num" data-u="h"><span>00</span></span><span class="label">Hours</span></li>
+      <li class="stat"><span class="num" data-u="m"><span>00</span></span><span class="label">Minutes</span></li>
+      <li class="stat"><span class="num" data-u="s"><span>00</span></span><span class="label">Seconds</span></li>
+    </ol>
+
+  </div>
+ </div>
+
+  <section class="how" aria-labelledby="how-title">
+    <p class="eyebrow">Behind the page</p>
+    <h2 id="how-title">How it's <em>built.</em></h2>
+
+    <figure>
+      <figcaption><b>This page</b><span>A single HTML file in a public Object Storage bucket, deployed with Terraform.</span></figcaption>
+      <svg class="dg" viewBox="0 0 760 170" role="img" aria-labelledby="d1t">
+        <title id="d1t">Terraform on your Mac uploads index.html to a public OCI Object Storage bucket; visitors fetch it over HTTPS.</title>
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#b8360b"/></marker>
+          <marker id="ahq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#57534e"/></marker>
+        </defs>
+        <rect class="box" x="10" y="50" width="190" height="70" rx="10"/>
+        <text class="t" x="105" y="80" text-anchor="middle">Your Mac</text>
+        <text class="s" x="105" y="100" text-anchor="middle">terraform apply</text>
+
+        <rect class="box hot" x="285" y="40" width="190" height="90" rx="10"/>
+        <text class="t on-ink" x="380" y="76" text-anchor="middle">Object Storage</text>
+        <text class="s on-ink" x="380" y="96" text-anchor="middle">public bucket</text>
+        <text class="s on-ink" x="380" y="113" text-anchor="middle">index.html</text>
+
+        <rect class="box" x="560" y="50" width="190" height="70" rx="10"/>
+        <text class="t" x="655" y="80" text-anchor="middle">Visitors</text>
+        <text class="s" x="655" y="100" text-anchor="middle">any browser</text>
+
+        <path class="wire quiet" d="M200 85 H283" marker-end="url(#ahq)"/>
+        <text class="lbl" x="242" y="74" text-anchor="middle" style="fill:#57534e">API KEY</text>
+        <path class="wire" d="M558 85 H477" marker-end="url(#ah)"/>
+        <text class="lbl" x="518" y="74" text-anchor="middle">HTTPS</text>
+      </svg>
+    </figure>
+
+    <figure>
+      <figcaption><b>The 3-tier stack</b><span>Load balancer, auto-scaled app servers and a private database inside one VCN.</span></figcaption>
+      <svg class="dg" viewBox="0 0 760 440" role="img" aria-labelledby="d2t">
+        <title id="d2t">Visitors reach a load balancer in the public subnet over HTTPS. It forwards to two app VMs in a private subnet, which talk to a MySQL database in a separate private subnet. A Bastion gives SSH access and a NAT and Service Gateway give the VMs outbound access.</title>
+        <rect class="box hot" x="300" y="10" width="160" height="42" rx="21"/>
+        <text class="t on-ink" x="380" y="36" text-anchor="middle">Visitors</text>
+
+        <rect class="zone" x="16" y="74" width="728" height="356" rx="14"/>
+        <text class="z" x="32" y="96">VCN 10.0.0.0/16</text>
+
+        <rect class="zone" x="36" y="108" width="688" height="80" rx="10"/>
+        <text class="z" x="50" y="128">Public subnet</text>
+        <rect class="box" x="270" y="122" width="220" height="52" rx="10"/>
+        <text class="t" x="380" y="144" text-anchor="middle">Load Balancer</text>
+        <text class="s" x="380" y="162" text-anchor="middle">TLS on 443 · 80 → 443</text>
+
+        <rect class="zone" x="36" y="204" width="688" height="112" rx="10"/>
+        <text class="z" x="50" y="224">App subnet · private</text>
+        <rect class="box" x="56" y="244" width="124" height="50" rx="10"/>
+        <text class="t" x="118" y="265" text-anchor="middle">NAT + SGW</text>
+        <text class="s" x="118" y="282" text-anchor="middle">outbound only</text>
+        <rect class="box" x="210" y="238" width="150" height="62" rx="10"/>
+        <text class="t" x="285" y="263" text-anchor="middle">App VM</text>
+        <text class="s" x="285" y="282" text-anchor="middle">nginx · fault domain 1</text>
+        <rect class="box" x="400" y="238" width="150" height="62" rx="10"/>
+        <text class="t" x="475" y="263" text-anchor="middle">App VM</text>
+        <text class="s" x="475" y="282" text-anchor="middle">nginx · fault domain 2</text>
+        <rect class="box" x="580" y="244" width="124" height="50" rx="10"/>
+        <text class="t" x="642" y="265" text-anchor="middle">Bastion</text>
+        <text class="s" x="642" y="282" text-anchor="middle">SSH, your IP only</text>
+
+        <rect class="zone" x="36" y="332" width="688" height="84" rx="10"/>
+        <text class="z" x="50" y="352">DB subnet · private</text>
+        <rect class="box hot" x="280" y="348" width="200" height="54" rx="10"/>
+        <text class="t on-ink" x="380" y="371" text-anchor="middle">MySQL HeatWave</text>
+        <text class="s on-ink" x="380" y="389" text-anchor="middle">port 3306 · app VMs only</text>
+
+        <path class="wire" d="M380 52 V120" marker-end="url(#ah)"/>
+        <text class="lbl" x="392" y="92">HTTPS</text>
+        <path class="wire" d="M340 174 L290 236" marker-end="url(#ah)"/>
+        <path class="wire" d="M420 174 L470 236" marker-end="url(#ah)"/>
+        <path class="wire" d="M300 300 L350 346" marker-end="url(#ah)"/>
+        <path class="wire" d="M460 300 L410 346" marker-end="url(#ah)"/>
+        <path class="wire quiet" d="M210 269 H182" marker-end="url(#ahq)"/>
+        <path class="wire quiet" d="M580 269 H552" marker-end="url(#ahq)"/>
+      </svg>
+    </figure>
+  </section>
+
   <script>
-    // Edit these two dates.
-    const START  = new Date('2026-11-01T00:00:00Z'); // when work began (drives the progress bar)
-    const LAUNCH = new Date('2027-01-01T00:00:00Z');
+    const LAUNCH = new Date('2027-01-01T00:00:00Z'); // edit me
 
     const els = Object.fromEntries([...document.querySelectorAll('.num')].map(n => [n.dataset.u, n]));
     const pad = n => String(n).padStart(2, '0');
-
-    function set(unit, value) {
-      const el = els[unit];
-      if (el.textContent === value) return;
-      el.innerHTML = '<span class="tick">' + value + '</span>';
-    }
+    const set = (u, v) => { if (els[u].textContent !== v) els[u].innerHTML = '<span class="tick">' + v + '</span>'; };
 
     function update() {
       const left = LAUNCH - Date.now();
       if (left <= 0) {
-        document.getElementById('countdown').hidden = true;
-        document.getElementById('live').hidden = false;
+        document.getElementById('countdown').innerHTML = '<li class="live">We’re live.</li>';
         return clearInterval(timer);
       }
       set('d', pad(Math.floor(left / 864e5)));
@@ -188,23 +276,6 @@
     }
     const timer = setInterval(update, 1000);
     update();
-
-    const pct = Math.max(0, Math.min(99, Math.round((Date.now() - START) / (LAUNCH - START) * 100)));
-    setTimeout(() => {
-      document.getElementById('bar').style.setProperty('--p', pct + '%');
-      document.getElementById('pct').textContent = pct + '% built';
-    }, 1300);
-
-    document.getElementById('year').textContent = new Date().getFullYear();
-
-    // Spotlight follows the pointer (desktop only, skipped for reduced motion).
-    if (matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
-      const spot = document.querySelector('.spot');
-      addEventListener('pointermove', e => {
-        spot.style.setProperty('--x', e.clientX + 'px');
-        spot.style.setProperty('--y', e.clientY + 'px');
-      }, { passive: true });
-    }
   </script>
 </body>
 </html>
