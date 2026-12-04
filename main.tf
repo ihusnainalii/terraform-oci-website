@@ -4,7 +4,7 @@ terraform {
   }
 }
 
-variable "region" { type = string }           # e.g. "me-dubai-1", "uk-london-1"
+variable "region" { type = string }           # e.g. "eu-frankfurt-1", "uk-london-1"
 variable "compartment_ocid" { type = string } # from bootstrap/ output
 variable "bucket_name" {
   type    = string

@@ -8,7 +8,7 @@ terraform {
 }
 
 variable "tenancy_ocid" { type = string }
-variable "home_region" { type = string } # IAM changes only work in your HOME region (Console > Tenancy details)
+variable "home_region" { type = string } # IAM changes only work in the tenancy HOME region (Console > Tenancy details)
 variable "alert_email" { type = string }
 
 variable "compartments" {

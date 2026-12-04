@@ -1,15 +1,15 @@
 # Project trail: from zero to a live OCI deployment
 
-The full record of this project in order: every request, what was built and why, the commands that ran, the problems hit and how they were fixed, and the commit that captured each step. The README is the guide; this file is the history.
+The full record of this project in order: every goal, what was built and why, the commands that ran, the problems hit and how they were fixed, and the commit that captured each step. The README is the guide; this file is the history.
 
-**Region:** `me-dubai-1` (also the tenancy's home region) · **Tool:** Terraform with the `oracle/oci` provider · **Target cost:** $0 (Always Free)
+**Region:** the tenancy home region · **Tool:** Terraform with the `oracle/oci` provider · **Target cost:** $0 (Always Free)
 
 ---
 
 ## Phase 1: Understanding OCI and a first website
 
 ### 1.1 The starting question
-**Asked:** a simple static coming-soon page on Oracle Cloud, whether Terraform can do it, how to access OCI from the Mac, and how a 3-tier architecture is built on OCI.
+**Goal:** a simple static coming-soon page on Oracle Cloud, whether Terraform can do it, how to access OCI from the Mac, and how a 3-tier architecture is built on OCI.
 
 **Decided:**
 - Host the page in **Object Storage** (a public bucket), not on a VM. No server to run, patch or pay for.
@@ -24,7 +24,7 @@ The full record of this project in order: every request, what was built and why,
 **Checked:** `terraform init` + `terraform validate` passed.
 
 ### 1.2 The 3-tier stack
-**Asked:** build the 3-tier stack in Terraform.
+**Goal:** build the 3-tier stack in Terraform.
 
 **Built** `three-tier/main.tf` (+ `cloud-init.sh`, `terraform.tfvars.example`):
 
@@ -50,7 +50,7 @@ The full record of this project in order: every request, what was built and why,
 ## Phase 2: HTTPS, design and documentation
 
 ### 2.1 HTTPS for all browser traffic
-**Asked:** add a certificate so all traffic is HTTPS.
+**Goal:** add a certificate so all traffic is HTTPS.
 
 **Built:**
 - `tls_cert_file` / `tls_key_file` variables. When they're empty, the `hashicorp/tls` provider generates a **self-signed** cert.
@@ -61,21 +61,21 @@ The full record of this project in order: every request, what was built and why,
 **Decided:** TLS terminates at the LB, and traffic to the VMs stays HTTP inside the private VCN. End-to-end TLS is documented as an option.
 
 ### 2.2 Page redesign + diagrams
-**Asked:** a modern page with motion, then "I don't like the design", then diagrams on the page.
+**Goal:** a modern page with motion, then a different design direction, then diagrams on the page.
 
 **Done:**
 - First version: a dark theme with drifting blobs and a countdown. The design checker flagged gradient text, low contrast and glows, so those were fixed.
 - **Redesign:** an editorial light theme (cream paper, Instrument Serif + Manrope, orange accent), a rotating badge and a rolling countdown.
 - **Bug:** content was pushed off-screen to the right. The marquee's `max-content` width stretched the body grid. **Fix:** `grid-template-columns: minmax(0, 1fr)`.
 - Two inline SVG diagrams with animated traffic lines: one for website hosting, one for the 3-tier stack.
-- The marquee and the "Your Brand" placeholder were removed on request.
+- The marquee and the brand-name placeholder were removed.
 
 **README:** Mermaid diagrams (access, website, architecture, NSG rules, HTTPS request sequence) and the HTTPS/CDN/private-LB options.
 
 **Commit:** `65a7f03` Add HTTPS to the 3-tier LB, redesign page, add diagrams
 
 ### 2.3 Multiple pages
-**Asked:** add multiple pages.
+**Goal:** add multiple pages.
 
 **Built:**
 - `index.html` (countdown), `architecture.html` (diagrams), `about.html`, and a shared `style.css` with nav.
@@ -84,8 +84,8 @@ The full record of this project in order: every request, what was built and why,
 **Commit:** `fc7adf8` Split site into Home, Architecture and About pages
 
 ### 2.4 No scrolling, design-checker triage, clipping fix
-- **"I don't want the scroll":** the headline, spacing and countdown now scale with viewport *height*. The countdown is one row on phones and the decorative badge is hidden there. Checked: page height = window height at 375 px, the pane, and 1440 px. **Commit** `1a8c693`.
-- **Cream background:** you chose to keep it, so it's recorded as intentional in `.impeccable/config.json`. **Commit** `83b257a`.
+- **No scrolling on the home page:** the headline, spacing and countdown now scale with viewport *height*. The countdown is one row on phones and the decorative badge is hidden there. Checked: page height = window height at 375 px, the pane, and 1440 px. **Commit** `1a8c693`.
+- **Cream background:** kept deliberately, so it's recorded as intentional in `.impeccable/config.json`. **Commit** `83b257a`.
 - **Clipped "g" and "y" in the headline:** each line's `overflow: hidden` box was too tight. **Fix:** extra padding with a matching negative margin. **Commit** `a010542`.
 - **Load balancer placement:** confirmed it stays in the **public** subnet (no change).
 
@@ -94,7 +94,7 @@ The full record of this project in order: every request, what was built and why,
 ## Phase 3: Compartments, access control and docs
 
 ### 3.1 Learning the IAM model
-**Asked:** what a compartment is, how to create and secure it, and how it relates to users, groups, NSGs and policies.
+**Goal:** what a compartment is, how to create and secure it, and how it relates to users, groups, NSGs and policies.
 
 **Learned:**
 - **Tenancy** = the account and root compartment.
@@ -104,14 +104,14 @@ The full record of this project in order: every request, what was built and why,
 - **IAM policy ≠ NSG.** A policy controls API actions (who can delete the DB). An NSG controls packets (who can reach port 3306). NSGs are attached to each resource's network card: `network_security_group_ids` on the LB, `nsg_ids` on the VMs and MySQL.
 
 ### 3.2 Bootstrap
-**Asked:** add a bootstrap for the policy and compartment.
+**Goal:** add a bootstrap for the policy and compartment.
 
 **Built** `bootstrap/main.tf`: `coming-soon` + `three-tier` compartments (`enable_delete = true`), a `terraform-deployers` group, a policy scoped to those compartments, optional user memberships, and a $1/month budget plus a 100% email alert per compartment. The compartment IDs are an output.
 
 **Commit:** `7831c4c` Add bootstrap for compartments, deployer policy and budgets
 
 ### 3.3 README: OCI only + learning log
-**Asked:** remove AWS content and record the learning from the start.
+**Goal:** remove AWS content and record the learning from the start.
 
 **Done:** rewrote the README: quick start, learning log (steps 1–8), and sections for access, bootstrap, website, 3-tier, HTTPS and CDN.
 
@@ -122,11 +122,11 @@ The full record of this project in order: every request, what was built and why,
 ## Phase 4: Going live
 
 ### 4.1 Connecting the Mac to OCI
-- The API key had already been added in the Console (fingerprint `0a:03:5a:…:68:ba`), and the key pair was in `~/.oci/`.
+- The API key had already been added in the Console, and the key pair was in `~/.oci/`.
 - Checked that the local public key's fingerprint matches the Console: `openssl rsa -pubin -outform DER | openssl md5 -c`.
 - Wrote `~/.oci/config` from the Console's *Configuration file preview*, with `key_file=~/.oci/oci_api_key.pem`, `chmod 600`.
-- `oci os ns get` → namespace `axzoggoatj5i` ✅
-- `oci iam region-subscription list` → home region **me-dubai-1** ✅
+- `oci os ns get` → returns the tenancy namespace ✅
+- `oci iam region-subscription list` → confirms the **home region** ✅
 
 ### 4.2 Bootstrap applied
 ```bash
@@ -143,7 +143,7 @@ terraform apply
 
 ### 4.3 Preparing the stacks
 - A dedicated SSH key, `~/.ssh/oci_three_tier`, kept apart from the Git keys.
-- `terraform.tfvars` (website) and `three-tier/terraform.tfvars` filled from the bootstrap outputs. The DB password was randomly generated and stored only in the git-ignored file (`chmod 600`). `admin_cidr` = the current public IP `/32`.
+- `terraform.tfvars` (website) and `three-tier/terraform.tfvars` filled from the bootstrap outputs. The DB password was randomly generated and stored only in the git-ignored file (`chmod 600`). `admin_cidr` = the admin's public IP as `/32`.
 - Plans: website **5** resources, 3-tier **35** resources.
 - The website plan briefly failed with "namespace is required": the namespace lookup had hit the same transient 401. A re-run fixed it.
 
@@ -156,7 +156,7 @@ Everything fits Always Free: 2–3 A1 VMs (≤4 OCPU / 24 GB), ~141 GB of boot v
 ```bash
 terraform apply   # 5 added
 ```
-**Live:** `https://objectstorage.me-dubai-1.oraclecloud.com/n/axzoggoatj5i/b/coming-soon-site/o/index.html`
+**Live:** `https://objectstorage.<region>.oraclecloud.com/n/<namespace>/b/coming-soon-site/o/index.html`
 
 Checked all 4 files: `200` with the correct `text/html` / `text/css`.
 
@@ -167,7 +167,7 @@ Checked all 4 files: `200` with the correct `text/html` / `text/css`.
 **Commit:** `22910b1` Stop public listing of the website bucket
 
 ### 4.6 Locking down git
-**Asked:** make sure nothing sensitive can be committed.
+**Goal:** make sure nothing sensitive can be committed.
 
 **Done:** expanded `.gitignore`: Terraform state/plans/overrides, every `*.tfvars` (templates still allowed), keys and certs (`*.pem`, `*.key`, SSH and OCI keys), `.env`, logs.
 

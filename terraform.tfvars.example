@@ -1,2 +1,2 @@
-region           = "me-dubai-1"
+region           = "eu-frankfurt-1"
 compartment_ocid = "ocid1.compartment.oc1..aaaaREPLACE_ME" # bootstrap output: compartment_ocids["coming-soon"]

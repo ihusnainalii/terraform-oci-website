@@ -9,7 +9,7 @@ terraform {
 variable "region" { type = string }
 variable "compartment_ocid" { type = string } # from ../bootstrap output
 variable "ssh_public_key" { type = string }   # contents of ~/.ssh/id_ed25519.pub
-variable "admin_cidr" { type = string }       # your IP, e.g. "203.0.113.7/32" - only it may use the Bastion
+variable "admin_cidr" { type = string }       # admin public IP, e.g. "203.0.113.7/32" - only it may use the Bastion
 
 variable "db_admin_password" {
   type      = string

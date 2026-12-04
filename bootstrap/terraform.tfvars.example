@@ -1,6 +1,6 @@
 tenancy_ocid = "ocid1.tenancy.oc1..aaaaREPLACE_ME" # grep tenancy ~/.oci/config
-home_region  = "me-dubai-1"                        # must be your HOME region
-alert_email  = "you@example.com"
+home_region  = "eu-frankfurt-1"                     # must be the tenancy HOME region
+alert_email  = "alerts@example.com"
 
 # Optional: users who should run the other Terraform folders
 # deployer_user_ocids = ["ocid1.user.oc1..aaaa..."]

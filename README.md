@@ -12,7 +12,7 @@ A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, p
 
 ---
 
-## 0. Quick start: provision everything from your Mac
+## 0. Quick start: provision everything from a local machine
 
 ```bash
 # 1. Tools
@@ -21,8 +21,8 @@ brew install oci-cli terraform
 # 2. Connect to OCI (one time): creates ~/.oci/config + API key
 oci setup config
 #    → upload ~/.oci/oci_api_key_public.pem in Console → My profile → API keys
-oci os ns get                       # prints your namespace = connected
-grep tenancy ~/.oci/config          # your tenancy OCID, needed next
+oci os ns get                       # prints the tenancy namespace = connected
+grep tenancy ~/.oci/config          # tenancy OCID, needed next
 
 # 3. Compartments + access (one time, as admin)
 cd bootstrap
@@ -38,13 +38,13 @@ terraform init && terraform apply               # prints url → open it
 
 # 5. 3-tier stack
 cd three-tier
-cp terraform.tfvars.example terraform.tfvars    # compartment_ocids["three-tier"], SSH key, your IP, DB password
+cp terraform.tfvars.example terraform.tfvars    # compartment_ocids["three-tier"], SSH key, admin IP, DB password
 terraform init && terraform apply               # ~15 min (MySQL); prints app_url
 ```
 
 Tear down in reverse: `three-tier/` → root → `bootstrap/` (`terraform destroy` in each).
 
-Always run `terraform plan` before `apply` and read what it will create. Nothing is created until you type `yes`.
+Always run `terraform plan` before `apply` and read what it will create. Nothing is created until `yes` is typed.
 
 ---
 
@@ -65,16 +65,16 @@ What was built, in order: why each step, what it produced, and where it leads.
 
 ### Step 3: Accessing OCI from the Mac
 - **Did:** installed the OCI CLI and created an **API signing key** with `oci setup config`.
-- **Why:** OCI authenticates API calls with a key pair. The private key stays on the laptop and the public key is uploaded to your user. Terraform and the CLI share `~/.oci/config`.
-- **Learned:** user OCID, tenancy OCID, region, fingerprint. `oci os ns get` is the quick "am I connected?" test.
+- **Why:** OCI authenticates API calls with a key pair. The private key stays on the laptop and the public key is uploaded to the OCI user. Terraform and the CLI share `~/.oci/config`.
+- **Learned:** user OCID, tenancy OCID, region, fingerprint. `oci os ns get` is the quick connection test.
 
 ### Step 4: A 3-tier stack
 - **Did:** built `three-tier/`: a VCN with one public and two private subnets, a load balancer, an instance pool of app VMs that autoscales on CPU, MySQL HeatWave, and a Bastion.
 - **Why:** this is the standard shape of a production web app. Only the load balancer faces the internet, the app tier is private and scalable, and the data tier is the most isolated.
 - **Learned:**
-  - **VCN** = your private network. **Subnets are regional** (they span every availability domain).
+  - **VCN** = a private network. **Subnets are regional** (they span every availability domain).
   - **Internet Gateway** (inbound/outbound for public subnets), **NAT Gateway** (outbound only for private subnets), **Service Gateway** (reach OCI services such as Object Storage and package repos without the internet).
-  - **Availability Domains** are data centres in a region. **Fault Domains** are separate hardware groups inside one. Many regions have a single AD, so spreading VMs across 3 fault domains is how you get HA there.
+  - **Availability Domains** are data centres in a region. **Fault Domains** are separate hardware groups inside one. Many regions have a single AD, so spreading VMs across 3 fault domains provides HA there.
   - Autoscaling has three parts: **Instance Configuration** (the template) → **Instance Pool** (the group) → **Autoscaling Configuration** (the CPU rules).
   - **Bastion service** = managed, time-limited SSH sessions, so no VM ever needs a public IP.
 
@@ -102,9 +102,9 @@ What was built, in order: why each step, what it produced, and where it leads.
 - **Did:** wrote `~/.oci/config` from the Console's *Configuration file preview* and pointed `key_file` at the key in `~/.oci`. Confirmed the key's fingerprint matches the Console. Then applied `bootstrap/`: 2 compartments, group, policy, 2 budgets, 2 alert rules.
 - **Why:** everything else needs a compartment to live in and an authenticated CLI to deploy from.
 - **Learned:**
-  - `oci iam region-subscription list` shows which region is the **home region** (here `me-dubai-1`).
+  - `oci iam region-subscription list` shows which region is the **home region**.
   - Right after a new API key or compartment is created, some calls fail with **`401-NotAuthenticated`** for a minute or two while it propagates. Re-running `terraform apply` finishes the job, and Terraform only creates what's still missing.
-  - A separate SSH key for the servers (`~/.ssh/oci_three_tier`) keeps it apart from your Git keys.
+  - A separate SSH key for the servers (`~/.ssh/oci_three_tier`) keeps it apart from other keys (Git, other clouds).
 
 ### Where this goes next
 1. **Apply it:** `terraform apply` in the root (website) and `three-tier/`, then confirm the site URL and the LB round-robin.
@@ -118,7 +118,7 @@ What was built, in order: why each step, what it produced, and where it leads.
 
 ---
 
-## 2. Access OCI from your Mac
+## 2. Access OCI from a local machine
 
 ```bash
 brew install oci-cli
@@ -127,21 +127,21 @@ oci setup config          # asks for user OCID, tenancy OCID, region; creates ~/
 
 - **User OCID:** Console → profile icon → My profile → OCID
 - **Tenancy OCID:** profile icon → Tenancy → OCID
-- **Region:** the region shown top-right in the Console (e.g. `me-dubai-1`)
+- **Region:** the region shown top-right in the Console (e.g. `eu-frankfurt-1`)
 - Upload the **public** key: My profile → API keys → Add API key → paste `~/.oci/oci_api_key_public.pem`
 
 ```bash
-oci os ns get             # prints your namespace = you're connected
+oci os ns get             # prints the tenancy namespace = connected
 ```
 
 ```mermaid
 flowchart LR
-  mac["Your Mac<br/>~/.oci/config + private key"] -- "signed API calls" --> api["OCI API<br/>(region endpoint)"]
+  mac["Local machine<br/>~/.oci/config + private key"] -- "signed API calls" --> api["OCI API<br/>(region endpoint)"]
   console["OCI Console"] -. "public key uploaded once" .-> api
   tf["terraform / oci CLI"] --> mac
 ```
 
-Keep `~/.oci/oci_api_key.pem` at `chmod 600` and never share it. Turn on **MFA** for your Console login.
+Keep `~/.oci/oci_api_key.pem` at `chmod 600` and never share it. Turn on **MFA** for Console logins.
 
 ---
 
@@ -149,7 +149,7 @@ Keep `~/.oci/oci_api_key.pem` at `chmod 600` and never share it. Turn on **MFA**
 
 ### How OCI access control fits together
 
-- **Tenancy:** your whole account. Also the *root compartment*.
+- **Tenancy:** the whole account. Also the *root compartment*.
 - **Compartment:** a folder for **resources** and a permission boundary. Holds the VCN, subnets, NSGs, LB, VMs, database, buckets.
 - **Users and groups:** live at tenancy level (in an Identity Domain), **not** inside compartments.
 - **Policy:** the link. It says *who* (a group) can do *what* (verbs on resources) *where* (a compartment).
@@ -184,7 +184,7 @@ Copy the printed `compartment_ocids` into `compartment_ocid` in `../terraform.tf
 **Least privilege:** create a user `terraform` (Identity & Security → Domains → Default → Users), upload a new API key for it, put its OCID in `deployer_user_ocids` and `apply` again. Use that user's key for the other folders. It can manage everything in the two compartments and nothing else.
 
 Notes:
-- `home_region` must be your tenancy's **home region** (Console → Tenancy details), even if you deploy elsewhere.
+- `home_region` must be the tenancy's **home region** (Console → Tenancy details), even when deploying elsewhere.
 - If the policy rejects the group name, write it as `'Default'/'terraform-deployers'`.
 - Destroy the other folders first: a compartment can only be deleted when it's empty.
 
@@ -194,7 +194,7 @@ Notes:
 
 ```mermaid
 flowchart LR
-  dev["Your Mac<br/>terraform apply"] -- "upload *.html + style.css" --> bucket[("Object Storage<br/>public bucket")]
+  dev["Local machine<br/>terraform apply"] -- "upload *.html + style.css" --> bucket[("Object Storage<br/>public bucket")]
   user["Visitor"] -- "HTTPS GET" --> bucket
 ```
 
@@ -243,7 +243,7 @@ flowchart TB
   bastion -. "SSH 22" .-> vm1
   vm1 & vm2 -. "package updates" .-> nat
   vm1 & vm2 -. "OCI services" .-> sgw
-  admin(["You (admin_cidr only)"]) -. "managed SSH session" .-> bastion
+  admin(["Admin (admin_cidr only)"]) -. "managed SSH session" .-> bastion
 ```
 
 ### Three kinds of "security", three different jobs
@@ -297,7 +297,7 @@ SSH to an app VM: Console → Bastion → `threetierbastion` → Create session 
 
 ### Gotchas
 - `401-NotAuthenticated` right after creating an API key or compartment: wait a minute and re-run. It's propagation delay, not a wrong key.
-- `admin_cidr` is your current public IP. If your IP changes (new Wi-Fi, ISP reconnect), update it and `apply`, or the Bastion will refuse you.
+- `admin_cidr` is the admin's current public IP. If that IP changes (new network, ISP reconnect), update it and `apply`, or the Bastion refuses the session.
 - `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
 - `terraform.tfstate` contains the DB password and the self-signed key. It's git-ignored, so keep it that way.
@@ -309,13 +309,13 @@ SSH to an app VM: Console → Bastion → `threetierbastion` → Create session 
 All browser traffic is HTTPS: port 80 only answers with a 301 redirect to 443.
 
 - **No domain yet (default):** a self-signed certificate is generated. Traffic is encrypted, but the browser shows a warning.
-- **Your own domain:**
+- **Custom domain:**
 
   ```bash
   brew install certbot
   sudo certbot certonly --manual --preferred-challenges dns -d www.example.com
   ```
-  Add the TXT record certbot shows at your DNS provider, then:
+  Add the TXT record certbot shows at the DNS provider, then:
   ```hcl
   # three-tier/terraform.tfvars
   tls_cert_file = "/etc/letsencrypt/live/www.example.com/fullchain.pem"

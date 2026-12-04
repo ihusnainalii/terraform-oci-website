@@ -1,9 +1,9 @@
 region            = "uk-london-1"
 compartment_ocid  = "ocid1.compartment.oc1..aaaaREPLACE_ME" # bootstrap output: compartment_ocids["three-tier"]
-ssh_public_key    = "ssh-ed25519 AAAA... you@mac"
+ssh_public_key    = "ssh-ed25519 AAAA... admin@workstation"
 admin_cidr        = "203.0.113.7/32" # curl -s ifconfig.me, then add /32
 db_admin_password = "Change-me-123!"
 
-# Optional: real certificate for your domain (otherwise a self-signed one is generated)
+# Optional: real certificate for a custom domain (otherwise a self-signed one is generated)
 # tls_cert_file = "/etc/letsencrypt/live/example.com/fullchain.pem"
 # tls_key_file  = "/etc/letsencrypt/live/example.com/privkey.pem"
