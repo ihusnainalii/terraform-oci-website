@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coming Soon</title>
+  <meta name="description" content="Something new is launching soon.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f0f23;
+      --fg: #f8fafc;
+      --muted: #94a3b8;
+      --card: rgba(27, 27, 48, .6);
+      --border: rgba(129, 140, 248, .22);
+      --indigo: #4338ca;
+      --violet: #7c3aed;
+      --gold: #eab308;
+      --ease-out: cubic-bezier(.16, 1, .3, 1);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; min-height: 100vh; overflow-x: hidden;
+      display: grid; place-items: center; padding: 2rem 1.25rem;
+      font: 400 1rem/1.6 "DM Sans", system-ui, sans-serif;
+      color: var(--fg); background: var(--bg);
+    }
+
+    /* ---------- background ---------- */
+    .bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+    .blob {
+      position: absolute; width: 55vmax; height: 55vmax; border-radius: 50%;
+      filter: blur(90px); opacity: .45; will-change: transform;
+    }
+    .blob.a { background: var(--indigo); top: -20vmax; left: -15vmax; animation: drift-a 22s ease-in-out infinite alternate; }
+    .blob.b { background: var(--violet); bottom: -25vmax; right: -15vmax; animation: drift-b 26s ease-in-out infinite alternate; }
+    .blob.c { background: var(--gold); width: 22vmax; height: 22vmax; opacity: .16; top: 45%; left: 55%; animation: drift-c 18s ease-in-out infinite alternate; }
+    @keyframes drift-a { to { transform: translate(18vw, 14vh) scale(1.15); } }
+    @keyframes drift-b { to { transform: translate(-16vw, -12vh) scale(1.1); } }
+    @keyframes drift-c { to { transform: translate(-30vw, -25vh) scale(.8); } }
+
+    .grid {
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, .07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, .07) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse at center, #000 20%, transparent 70%);
+    }
+    /* pointer spotlight, position set by JS */
+    .spot {
+      position: absolute; inset: 0;
+      background: radial-gradient(600px circle at var(--x, 50%) var(--y, 40%), rgba(234, 179, 8, .08), transparent 60%);
+      transition: opacity .4s;
+    }
+
+    /* ---------- content ---------- */
+    main { width: min(100%, 760px); text-align: center; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: .55rem;
+      padding: .4rem .9rem; border: 1px solid var(--border); border-radius: 999px;
+      background: var(--card); backdrop-filter: blur(8px);
+      font-size: .85rem; color: var(--muted); letter-spacing: .02em;
+    }
+    .dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+    .dot::after {
+      content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--gold);
+      animation: ping 1.8s var(--ease-out) infinite;
+    }
+    @keyframes ping { to { transform: scale(3); opacity: 0; } }
+
+    h1 {
+      margin: 1.5rem 0 1rem;
+      font: 700 clamp(2.75rem, 9vw, 5.5rem)/1.02 "Space Grotesk", system-ui, sans-serif;
+      letter-spacing: -.045em;
+    }
+    h1 .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; }
+    h1 .word > span { display: inline-block; transform: translateY(105%); animation: rise .9s var(--ease-out) forwards; }
+    h1 .accent { color: var(--gold); }
+    @keyframes rise { to { transform: none; } }
+
+    .lead { max-width: 34rem; margin: 0 auto; color: var(--muted); font-size: clamp(1rem, 2.4vw, 1.15rem); }
+
+    .fade { opacity: 0; transform: translateY(14px); animation: fade-up .8s var(--ease-out) forwards; }
+    @keyframes fade-up { to { opacity: 1; transform: none; } }
+
+    .countdown { display: flex; justify-content: center; gap: clamp(.5rem, 2.5vw, 1rem); margin: 2.75rem 0 0; padding: 0; list-style: none; }
+    .unit {
+      min-width: clamp(68px, 18vw, 104px); padding: 1rem .5rem .8rem;
+      border: 1px solid var(--border); border-radius: 18px;
+      background: var(--card); backdrop-filter: blur(10px);
+      transition: transform .3s var(--ease-out), border-color .3s;
+    }
+    .unit:hover { transform: translateY(-4px); border-color: rgba(234, 179, 8, .5); }
+    .num {
+      display: block; height: 1.15em; overflow: hidden;
+      font: 700 clamp(1.75rem, 6vw, 2.75rem)/1.15 "Space Grotesk", system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    .num > span { display: block; }
+    .num > span.tick { animation: tick .45s var(--ease-out); }
+    @keyframes tick { from { transform: translateY(-100%); opacity: 0; } }
+    .label { font-size: .75rem; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); }
+
+    .live { margin-top: 2.75rem; font: 500 1.25rem "Space Grotesk", sans-serif; color: var(--gold); }
+
+    .progress { margin: 2.5rem auto 0; width: min(100%, 340px); }
+    .bar { height: 4px; border-radius: 4px; background: rgba(148, 163, 184, .15); overflow: hidden; }
+    .bar > i {
+      display: block; height: 100%; width: var(--p, 0%); border-radius: inherit;
+      background: linear-gradient(90deg, var(--indigo), var(--gold));
+      transition: width 1.6s var(--ease-out);
+    }
+    .progress p { margin: .6rem 0 0; font-size: .8rem; color: var(--muted); }
+
+    footer { margin-top: 3.5rem; font-size: .8rem; color: var(--muted); }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      h1 .word > span, .fade { transform: none; opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <div class="blob a"></div><div class="blob b"></div><div class="blob c"></div>
+    <div class="grid"></div>
+    <div class="spot"></div>
+  </div>
+
+  <main>
+    <span class="badge fade" style="animation-delay:.1s"><span class="dot" aria-hidden="true"></span>Launching soon</span>
+
+    <h1 aria-label="Something new is coming">
+      <span class="word"><span style="animation-delay:.2s">Something</span></span>
+      <span class="word"><span style="animation-delay:.32s">new</span></span>
+      <span class="word"><span style="animation-delay:.44s">is</span></span>
+      <span class="word"><span class="accent" style="animation-delay:.56s">coming.</span></span>
+    </h1>
+
+    <p class="lead fade" style="animation-delay:.8s">We're putting the finishing touches on something we think you'll love. Check back soon.</p>
+
+    <ol class="countdown fade" id="countdown" style="animation-delay:1s" aria-label="Time until launch">
+      <li class="unit"><span class="num" data-u="d"><span>00</span></span><span class="label">Days</span></li>
+      <li class="unit"><span class="num" data-u="h"><span>00</span></span><span class="label">Hours</span></li>
+      <li class="unit"><span class="num" data-u="m"><span>00</span></span><span class="label">Minutes</span></li>
+      <li class="unit"><span class="num" data-u="s"><span>00</span></span><span class="label">Seconds</span></li>
+    </ol>
+    <p class="live" id="live" hidden>We're live!</p>
+
+    <div class="progress fade" style="animation-delay:1.2s">
+      <div class="bar"><i id="bar"></i></div>
+      <p id="pct">Building…</p>
+    </div>
+
+    <footer class="fade" style="animation-delay:1.4s">&copy; <span id="year"></span> · Hosted on Oracle Cloud</footer>
+  </main>
+
+  <script>
+    // Edit these two dates.
+    const START  = new Date('2026-11-01T00:00:00Z'); // when work began (drives the progress bar)
+    const LAUNCH = new Date('2027-01-01T00:00:00Z');
+
+    const els = Object.fromEntries([...document.querySelectorAll('.num')].map(n => [n.dataset.u, n]));
+    const pad = n => String(n).padStart(2, '0');
+
+    function set(unit, value) {
+      const el = els[unit];
+      if (el.textContent === value) return;
+      el.innerHTML = '<span class="tick">' + value + '</span>';
+    }
+
+    function update() {
+      const left = LAUNCH - Date.now();
+      if (left <= 0) {
+        document.getElementById('countdown').hidden = true;
+        document.getElementById('live').hidden = false;
+        return clearInterval(timer);
+      }
+      set('d', pad(Math.floor(left / 864e5)));
+      set('h', pad(Math.floor(left / 36e5) % 24));
+      set('m', pad(Math.floor(left / 6e4) % 60));
+      set('s', pad(Math.floor(left / 1e3) % 60));
+    }
+    const timer = setInterval(update, 1000);
+    update();
+
+    const pct = Math.max(0, Math.min(99, Math.round((Date.now() - START) / (LAUNCH - START) * 100)));
+    setTimeout(() => {
+      document.getElementById('bar').style.setProperty('--p', pct + '%');
+      document.getElementById('pct').textContent = pct + '% built';
+    }, 1300);
+
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    // Spotlight follows the pointer (desktop only, skipped for reduced motion).
+    if (matchMedia('(pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
+      const spot = document.querySelector('.spot');
+      addEventListener('pointermove', e => {
+        spot.style.setProperty('--x', e.clientX + 'px');
+        spot.style.setProperty('--y', e.clientY + 'px');
+      }, { passive: true });
+    }
+  </script>
+</body>
+</html>

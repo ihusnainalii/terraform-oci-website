@@ -1,0 +1,2 @@
+region           = "uk-london-1"
+compartment_ocid = "ocid1.tenancy.oc1..aaaaREPLACE_ME"
