@@ -4,11 +4,29 @@ A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, p
 
 **Full history** of every step, problem and fix from the start: [docs/TRAIL.md](docs/TRAIL.md).
 
-| Folder | What it builds | Run |
+```
+website/                      the coming-soon pages: index.html, architecture.html, about.html, style.css
+terraform/
+  bootstrap/                  compartments, deployer group + policies, dynamic group, budgets   (run once, as admin)
+  site/                       uploads website/ to a private Object Storage bucket                (module static-site)
+  three-tier/                 the 3-tier stack: wires the modules below together
+  modules/
+    network/                  VCN, subnets, gateways, route tables, NSGs
+    load-balancer/            flexible LB, HTTPS listener, 80 → 443 redirect, backend set
+    certificate/              Let's Encrypt (DNS-01) > own PEM files > self-signed
+    dns/                      OCI DNS zone + apex/www A records
+    app-tier/                 instance configuration, pool, autoscaling, nginx + sign-up API (cloud-init, app/)
+    database/                 MySQL HeatWave
+    vault-secret/             OCI Vault + key + one secret (the DB password)
+    static-site/              private bucket + every *.html/*.css of a folder
+docs/TRAIL.md                 full project history
+```
+
+| Stack | What it builds | Run |
 |---|---|---|
-| `bootstrap/` | Compartments, deployer group + policy, budget alerts | Once, as tenancy admin |
-| `/` (root) | Website (`index.html`, `architecture.html`, `about.html`, `style.css`) in a public bucket | Any time |
-| `three-tier/` | VCN, HTTPS load balancer, auto-scaled app VMs (nginx + sign-up API), MySQL, Bastion, optional DNS zone + Let's Encrypt | Any time |
+| `terraform/bootstrap/` | Compartments, deployer group + policy, app VMs' dynamic group, budget alerts | Once, as tenancy admin |
+| `terraform/site/` | Website pages in a **private** bucket | Any time |
+| `terraform/three-tier/` | VCN, HTTPS load balancer, auto-scaled app VMs (nginx + sign-up API), MySQL, Vault, Bastion, optional DNS zone + Let's Encrypt | Any time |
 
 ---
 
@@ -25,18 +43,20 @@ oci os ns get                       # prints the tenancy namespace = connected
 grep tenancy ~/.oci/config          # tenancy OCID, needed next
 
 # 3. Compartments + access (one time, as admin)
-cd bootstrap
+cd terraform/bootstrap
 cp terraform.tfvars.example terraform.tfvars    # tenancy_ocid, home_region, alert_email
 terraform init
 terraform plan                      # read it: 2 compartments, 1 group, 1 policy, 2 budgets
 terraform apply                     # type "yes"; prints compartment_ocids
 cd ..
 
-# 4. Website
+# 4. Website pages → private bucket
+cd site
 cp terraform.tfvars.example terraform.tfvars    # region + compartment_ocids["coming-soon"]
-terraform init && terraform apply               # prints url → open it
+terraform init && terraform apply
+cd ..
 
-# 5. 3-tier stack
+# 5. 3-tier stack (serves the pages + sign-up API)
 cd three-tier
 cp terraform.tfvars.example terraform.tfvars    # compartment_ocids["three-tier"], SSH key, admin IP, DB password
                                                 # optional: domain_name, letsencrypt = true, acme_email
@@ -44,7 +64,7 @@ terraform init && terraform apply               # ~15 min (MySQL); prints app_ur
 # with a domain: set the printed nameservers at the domain registrar, then apply again for the certificate
 ```
 
-Tear down in reverse: `three-tier/` → root → `bootstrap/` (`terraform destroy` in each).
+Tear down in reverse: `terraform/three-tier/` (set `delete_protection = false` and apply first) → `terraform/site/` → `terraform/bootstrap/` (`terraform destroy` in each).
 
 Always run `terraform plan` before `apply` and read what it will create. Nothing is created until `yes` is typed.
 
@@ -126,13 +146,23 @@ What was built, in order: why each step, what it produced, and where it leads.
 ### Step 12: Email sign-up saved to MySQL
 - **Did:** added a sign-up form to the home page and a small Python API on each app VM (`three-tier/app/subscribe.py`) that writes to `site.subscribers` in MySQL. nginx serves the pages (proxied from the bucket) and forwards `/api/subscribe` to the API.
 - **Why:** it makes the 3-tier stack real: browser → LB → app → database.
-- **Learned:** validate in the browser **and** on the server (the same rules in both), rate-limit at nginx, cap the request size, use a hidden honeypot field against bots, and never return database errors to the client. `python3 three-tier/app/test_subscribe.py` checks the validation rules.
+- **Learned:** validate in the browser **and** on the server (the same rules in both), rate-limit at nginx, cap the request size, use a hidden honeypot field against bots, and never return database errors to the client. `python3 terraform/modules/app-tier/app/test_subscribe.py` checks the validation rules.
+
+### Step 13: Secrets in OCI Vault, delete protection
+- **Did:** moved the DB password into **OCI Vault** (a vault, an HSM key and a secret). The app VMs read it at start-up as themselves (**instance principal**): `bootstrap/` adds a **dynamic group** matching every instance in the `three-tier` compartment and a policy that lets it `read secret-bundles` there. Also turned on **delete protection** for MySQL and the load balancer (`delete_protection`, default `true`).
+- **Why:** before, the password sat in the VMs' launch script, which any process on the VM can read from the instance metadata service. Now the VM holds only the secret's OCID.
+- **Learned:** a dynamic group is a "group of machines": policies grant it permissions the same way as a user group. The `DEFAULT` vault type and the first 20 HSM key versions are Always Free. Deleting a vault is never instant: it's scheduled 7–30 days out.
+
+### Step 14: Private bucket, folders and modules
+- **Did:** made the website bucket **private** (`NoPublicAccess`); the app VMs read it through a read-only **pre-authenticated request** (objects only, no listing). Split the repo into `website/` and `terraform/`, and the 3-tier stack into **modules** (network, load-balancer, certificate, dns, app-tier, database, vault-secret, static-site).
+- **Why:** nobody can fetch the pages except through the domain, and each module has one job, its own inputs and outputs, and can be read or reused alone.
+- **Learned:** `moved { from = ..., to = module.x... }` blocks tell Terraform that a resource only changed address, so the running stack was split into modules with **zero** resources recreated (the plan only says "has moved to"). OCI Object Storage only accepts HTTPS, so there is no plain-HTTP path to deny; access is controlled by IAM policies and PARs, not bucket policies.
 
 ### Where this goes next
 1. **CDN** in front of the LB (section 7).
 2. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
 3. **CI/CD:** run `terraform plan` on pull requests and `apply` on merge, using the least-privilege deployer user.
-4. **Secrets:** move the DB password from the VM's env file into **OCI Vault**, and use a dedicated DB user instead of `admin`.
+4. **Least-privilege DB user:** a dedicated user with `INSERT` on `site.subscribers` instead of `admin`, also stored in Vault.
 5. **Observability:** Monitoring alarms (LB unhealthy backends, high CPU) and Logging for LB access logs.
 6. **WAF** on the load balancer for common attack filtering.
 
@@ -165,7 +195,7 @@ Keep `~/.oci/oci_api_key.pem` at `chmod 600` and never share it. Turn on **MFA**
 
 ---
 
-## 3. Bootstrap: compartments and access (`bootstrap/`)
+## 3. Bootstrap: compartments and access (`terraform/bootstrap/`)
 
 ### How OCI access control fits together
 
@@ -198,17 +228,23 @@ Allow any-user to {VNIC_CREATE, VNIC_UPDATE, VNIC_ASSOCIATE_NETWORK_SECURITY_GRO
   where all {...same condition...}
 ```
 
+For the app VMs, bootstrap also creates a **dynamic group** (`three-tier-app-instances`: every instance in the `three-tier` compartment) and a policy that lets it read secrets there. That's how a VM reads the DB password from OCI Vault without any stored credentials:
+
+```
+Allow dynamic-group three-tier-app-instances to read secret-bundles in compartment three-tier
+```
+
 A user can be in several groups and gets their combined access. Different groups can get different access to the same compartment (for example `read all-resources` vs `manage mysql-family`).
 
 ### Run it
 
 ```bash
-cd bootstrap
+cd terraform/bootstrap
 cp terraform.tfvars.example terraform.tfvars   # tenancy OCID, HOME region, alert email
 terraform init && terraform apply              # as a tenancy admin
 ```
 
-Copy the printed `compartment_ocids` into `compartment_ocid` in `../terraform.tfvars` and `../three-tier/terraform.tfvars`.
+Copy the printed `compartment_ocids` into `compartment_ocid` in `../site/terraform.tfvars` and `../three-tier/terraform.tfvars`.
 
 **Least privilege:** create a user `terraform` (Identity & Security → Domains → Default → Users), upload a new API key for it, put its OCID in `deployer_user_ocids` and `apply` again. Use that user's key for the other folders. It can manage everything in the two compartments and nothing else.
 
@@ -219,26 +255,29 @@ Notes:
 
 ---
 
-## 4. Website (root folder)
+## 4. Website (`website/` + `terraform/site/`)
 
 ```mermaid
 flowchart LR
-  dev["Local machine<br/>terraform apply"] -- "upload *.html + style.css" --> bucket[("Object Storage<br/>public bucket")]
-  user["Visitor"] -- "HTTPS GET" --> bucket
+  dev["Local machine<br/>terraform apply"] -- "upload *.html + style.css" --> bucket[("Object Storage<br/>private bucket")]
+  vm["App VMs (nginx)"] -- "read-only pre-authenticated request" --> bucket
+  user["Visitor"] -- "HTTPS via the load balancer" --> vm
 ```
 
 ```bash
+cd terraform/site
 cp terraform.tfvars.example terraform.tfvars   # region + coming-soon compartment OCID
-terraform init && terraform apply              # prints the URL
+terraform init && terraform apply              # uploads every *.html / *.css in website/
 ```
 
-- Launch date: `LAUNCH` in the `<script>` of `index.html`.
-- New page: add an `.html` file in the root and a link in each page's `<nav>`. Terraform uploads it automatically.
+- The bucket is **private**: its object URLs return 404. Visitors get the pages through the domain; the app VMs fetch them with a read-only pre-authenticated request (created in `terraform/modules/app-tier`, expiry `site_par_expires`).
+- Launch date: `LAUNCH` in the `<script>` of `website/index.html`.
+- New page: add an `.html` file in `website/` and a link in each page's `<nav>`. Terraform uploads it automatically.
 - Re-run `terraform apply` after any edit.
 
 ---
 
-## 5. 3-tier stack (`three-tier/`)
+## 5. 3-tier stack (`terraform/three-tier/`)
 
 ### Architecture
 
@@ -270,7 +309,7 @@ flowchart TB
   vm1 & vm2 -- "3306" --> mysql
   bastion -. "SSH 22" .-> vm1
   vm1 & vm2 -. "package updates" .-> nat
-  vm1 & vm2 -. "pages from the bucket" .-> sgw
+  vm1 & vm2 -. "pages from the bucket,<br/>DB password from Vault" .-> sgw
   admin(["Admin (admin_cidr only)"]) -. "managed SSH session" .-> bastion
 ```
 
@@ -282,10 +321,10 @@ flowchart TB
 | **NSG** | Which traffic reaches a resource | A resource's network card (LB, VM, DB) | `lb-nsg`, `app-nsg`, `db-nsg` |
 | **Security List** | Which traffic enters a subnet | A subnet | Default list stripped to egress + ICMP |
 
-Where the NSGs are attached in `three-tier/main.tf`:
-- **Load Balancer:** `network_security_group_ids = [local.nsg.lb]`
-- **App VMs** (instance configuration): `create_vnic_details { nsg_ids = [local.nsg.app] }`
-- **MySQL:** `nsg_ids = [local.nsg.db]`
+Where the NSGs are attached (created in `modules/network`, passed in as `nsg_id`):
+- **Load Balancer** (`modules/load-balancer`): `network_security_group_ids = [var.nsg_id]`
+- **App VMs** (`modules/app-tier`, instance configuration): `create_vnic_details { nsg_ids = [var.nsg_id] }`
+- **MySQL** (`modules/database`): `nsg_ids = [var.nsg_id]`
 
 ```mermaid
 flowchart LR
@@ -319,8 +358,8 @@ sequenceDiagram
 
 ### Deploy
 
-1. Run `bootstrap/` (section 3) and copy the `three-tier` compartment OCID.
-2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; for `ssh_public_key` create a dedicated key with `ssh-keygen -t ed25519 -f ~/.ssh/oci_three_tier` and paste `~/.ssh/oci_three_tier.pub`).
+1. Run `terraform/bootstrap/` (section 3) and copy the `three-tier` compartment OCID.
+2. `cd terraform/three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; for `ssh_public_key` create a dedicated key with `ssh-keygen -t ed25519 -f ~/.ssh/oci_three_tier` and paste `~/.ssh/oci_three_tier.pub`).
 3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
 4. With `domain_name` set: copy the printed `nameservers` to the domain registrar, wait for the delegation, and `apply` again if the certificate step failed.
 5. Open `app_url`, send the sign-up form, and check the row in MySQL (next paragraph).
@@ -333,8 +372,10 @@ SSH to an app VM: Console → Bastion → `threetierbastion` → Create session 
 - `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E2.1.Micro"` with `app_max_size = 2` (still free).
 - MySQL `FAILED` with an authorization message: the MySQL resource-principal statements are missing from the policy (re-apply `bootstrap/`). Delete the failed DB system before retrying.
 - Let's Encrypt fails with `NXDOMAIN`: the domain isn't delegated to the OCI nameservers yet. Check with `dig NS example.com`, then `apply` again.
+- `terraform destroy` fails on MySQL and the LB while `delete_protection = true`: set it to `false`, `apply`, then destroy. The vault is scheduled for deletion (7–30 days), not removed at once.
+- The API log says `NotAuthorizedOrNotFound` reading the secret: the dynamic group or its policy is missing or still propagating. Re-apply `bootstrap/`; systemd keeps retrying the API every 10 s.
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
-- `terraform.tfstate` contains the DB password and the certificate private keys. It's git-ignored, so keep it that way.
+- `terraform.tfstate` still contains the DB password (Terraform sets it on MySQL and writes the secret) and the certificate private keys. It's git-ignored, so keep it that way; for a team, keep state in a private, encrypted Object Storage bucket.
 
 ---
 
@@ -345,7 +386,7 @@ All browser traffic is HTTPS: port 80 only answers with a 301 redirect to 443. T
 1. **Let's Encrypt (recommended):** Terraform creates the DNS zone, the records and a trusted certificate.
 
    ```hcl
-   # three-tier/terraform.tfvars
+   # terraform/three-tier/terraform.tfvars
    domain_name = "example.com"
    letsencrypt = true
    acme_email  = "admin@example.com"

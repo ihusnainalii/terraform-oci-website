@@ -7,7 +7,7 @@
         "rule": "cream-palette",
         "value": "*",
         "files": [
-          "index.html"
+          "website/index.html"
         ],
         "createdAt": "2026-12-04T20:00:32.692Z",
         "reason": "user confirmed: chose to keep the cream background after being asked"

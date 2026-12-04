@@ -3,7 +3,7 @@
 set -euo pipefail
 
 dnf install -y nginx python3-pip
-pip3 install --quiet PyMySQL
+pip3 install --quiet PyMySQL oci   # oci = SDK to read the DB password from Vault
 
 # ---- subscription API ----
 useradd --system --no-create-home --shell /sbin/nologin subscribe || true
@@ -11,12 +11,12 @@ install -d -m 755 /opt/subscribe
 cat > /opt/subscribe/subscribe.py <<'PY'
 ${app_py}
 PY
-# ponytail: DB password arrives via instance metadata; move to OCI Vault + instance principal for production
-install -m 600 -o subscribe /dev/null /etc/subscribe.env
+# No password here: the app reads it from OCI Vault at start, authenticated as this VM (instance principal)
 cat > /etc/subscribe.env <<'ENV'
 DB_HOST=${db_host}
 DB_USER=admin
-DB_PASSWORD=${db_password}
+DB_SECRET_ID=${db_secret_id}
+OCI_REGION=${region}
 ENV
 cat > /etc/systemd/system/subscribe.service <<'UNIT'
 [Unit]

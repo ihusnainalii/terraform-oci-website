@@ -49,6 +49,14 @@ resource "oci_identity_user_group_membership" "deployers" {
   user_id  = each.value
 }
 
+# Every VM in the three-tier compartment, so the app VMs can authenticate as themselves (instance principal)
+resource "oci_identity_dynamic_group" "app" {
+  compartment_id = var.tenancy_ocid
+  name           = "three-tier-app-instances"
+  description    = "App VMs in the three-tier compartment"
+  matching_rule  = "ALL {instance.compartment.id = '${oci_identity_compartment.this["three-tier"].id}'}"
+}
+
 # Policies on compartments must live in the parent (here: the tenancy root).
 resource "oci_identity_policy" "deployers" {
   compartment_id = var.tenancy_ocid
@@ -62,6 +70,16 @@ resource "oci_identity_policy" "deployers" {
       "Allow any-user to {VNIC_CREATE, VNIC_UPDATE, VNIC_ASSOCIATE_NETWORK_SECURITY_GROUP, VNIC_DISASSOCIATE_NETWORK_SECURITY_GROUP} in compartment ${c.name} where all {request.principal.type='mysqldbsystem', request.resource.compartment.id='${c.id}'}",
     ]
   ])
+}
+
+# The app VMs may read secret contents (only) in their own compartment: the DB password in OCI Vault
+resource "oci_identity_policy" "app_secrets" {
+  compartment_id = var.tenancy_ocid
+  name           = "three-tier-app-secrets"
+  description    = "App VMs read the DB password from OCI Vault"
+  statements = [
+    "Allow dynamic-group ${oci_identity_dynamic_group.app.name} to read secret-bundles in compartment ${oci_identity_compartment.this["three-tier"].name}",
+  ]
 }
 
 resource "oci_budget_budget" "this" {

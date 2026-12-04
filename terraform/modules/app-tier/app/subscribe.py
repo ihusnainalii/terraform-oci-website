@@ -1,8 +1,10 @@
 """Email-subscription API: POST /api/subscribe {"email": "..."} -> MySQL site.subscribers.
 
 Runs behind nginx (which rate-limits and caps body size) on 127.0.0.1:8080.
-Config comes from the environment: DB_HOST, DB_USER, DB_PASSWORD.
+Config comes from the environment: DB_HOST, DB_USER, and the password as either
+DB_SECRET_ID (an OCI Vault secret, read once at start as this VM's instance principal) or DB_PASSWORD (local runs).
 """
+import base64
 import json
 import os
 import re
@@ -26,10 +28,21 @@ def normalize(email):
     return email if EMAIL_RE.match(email) else None
 
 
+def vault_secret(secret_id):
+    import oci  # only needed on the VMs
+    signer = oci.auth.signers.InstancePrincipalsSecurityTokenSigner()
+    client = oci.secrets.SecretsClient(config={"region": os.environ["OCI_REGION"]}, signer=signer)
+    content = client.get_secret_bundle(secret_id).data.secret_bundle_content.content
+    return base64.b64decode(content).decode()
+
+
+PASSWORD = None
+
+
 def db(database=None):
     import pymysql  # imported here so normalize() can be tested without the driver
     return pymysql.connect(host=os.environ["DB_HOST"], user=os.environ.get("DB_USER", "admin"),
-                           password=os.environ["DB_PASSWORD"], database=database,
+                           password=PASSWORD, database=database,
                            autocommit=True, connect_timeout=5)
 
 
@@ -89,5 +102,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    PASSWORD = os.environ.get("DB_PASSWORD") or vault_secret(os.environ["DB_SECRET_ID"])
     init_schema()  # fails (and systemd retries) until the DB is reachable
     ThreadingHTTPServer(("127.0.0.1", 8080), Handler).serve_forever()
