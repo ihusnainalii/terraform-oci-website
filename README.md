@@ -164,6 +164,13 @@ What was built, in order: why each step, what it produced, and where it leads.
 - **Why:** one place to see requests, errors and app output without SSH.
 - **Learned:** the agent's *Custom Logs Monitoring* plugin tails files listed in a unified agent configuration, aimed at a dynamic group that needs `use log-content`. The first 10 GB/month are free.
 
+### Step 16: Live, and two lessons from the last mile
+- **Did:** the app VMs failed their health checks for 10+ minutes. The serial console showed the kernel **OOM-killed `dnf`** on the 1 GB micro VMs while it read ~400 MB of repo metadata, so the boot script stopped before nginx. Fixed by creating a **2 GB swap file** first and enabling only the BaseOS and AppStream repos. The next VMs booted in ~10 minutes and the site went live: all pages 200, HTTP → HTTPS, sign-up saved to MySQL with the password read from Vault.
+- **Learned:**
+  - When a VM never gets healthy, read its **console history** (Compute → Instance → Console history, or `oci compute console-history capture`) before guessing.
+  - DNS delegation is only as good as the parent's nameservers. The free parent zone had the delegation on one of its listed servers, two others answered NXDOMAIN with the **same SOA serial**, so they would never re-sync, and one listed server didn't exist. Public resolvers cached the NXDOMAIN, and Let's Encrypt can't validate either. Diagnose with `dig +norec NS <domain> @<each parent nameserver>`; fixing it is up to the parent zone's operator (or a different domain).
+  - Until DNS works, `/etc/hosts` (`<LB IP> example.com www.example.com`) shows the real site on one machine, with the self-signed certificate warning.
+
 ### Where this goes next
 1. **CDN** in front of the LB (section 7).
 2. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
@@ -372,6 +379,23 @@ sequenceDiagram
 
 SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p -e 'SELECT * FROM site.subscribers'` shows the sign-ups. On the VM, `journalctl -u subscribe` shows the API log and `curl localhost/healthz` the health check.
 
+### Look at the database
+
+MySQL has no public endpoint, so go through the Bastion to an app VM and query from there (the VM reads the password from Vault itself):
+
+```bash
+cd terraform/three-tier
+oci bastion session create-managed-ssh --bastion-id "$(terraform output -raw bastion_id)" \
+  --target-resource-id <app instance OCID> --target-private-ip <its private IP> --target-os-username opc \
+  --ssh-public-key-file ~/.ssh/oci_three_tier.pub --session-ttl 1800
+# when ACTIVE, Console -> Bastion -> the session -> "Copy SSH command", or:
+ssh -i ~/.ssh/oci_three_tier -o ProxyCommand="ssh -i ~/.ssh/oci_three_tier -W %h:%p -p 22 <session OCID>@host.bastion.<region>.oci.oraclecloud.com" opc@<private IP>
+# on the VM:
+sudo -u subscribe env $(sudo cat /etc/subscribe.env | xargs) python3 -c 'import sys; sys.path.insert(0,"/opt/subscribe"); import subscribe as s, os; s.PASSWORD=s.vault_secret(os.environ["DB_SECRET_ID"]); c=s.db("site").cursor(); c.execute("SELECT id,email,created_at FROM subscribers ORDER BY id"); [print(*r) for r in c]'
+```
+
+The Bastion only accepts sessions from `admin_cidr`; if your public IP changed, update it and `apply`.
+
 ### Logs
 
 | Log (group `three-tier-logs`) | Contents |
@@ -389,7 +413,8 @@ SSH to an app VM: Console → Bastion → `threetierbastion` → Create session 
 - `admin_cidr` is the admin's current public IP. If that IP changes (new network, ISP reconnect), update it and `apply`, or the Bastion refuses the session.
 - `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E2.1.Micro"` with `app_max_size = 2` (still free).
 - MySQL `FAILED` with an authorization message: the MySQL resource-principal statements are missing from the policy (re-apply `bootstrap/`). Delete the failed DB system before retrying.
-- Let's Encrypt fails with `NXDOMAIN`: the domain isn't delegated to the OCI nameservers yet. Check with `dig NS example.com`, then `apply` again.
+- Let's Encrypt fails with `NXDOMAIN`: the domain isn't delegated to the OCI nameservers yet, **on every parent nameserver**. Check each one with `dig +norec NS example.com @<parent nameserver>`, then `apply` again. Until then, apply with `-var letsencrypt=false` so Terraform doesn't burn Let's Encrypt attempts (5 failures per hour).
+- App VMs never turn healthy: read the boot output in the instance's **console history**. On 1 GB micro VMs an `Out of memory: Killed process (dnf)` there means the swap step didn't run.
 - `terraform destroy` fails on MySQL and the LB while `delete_protection = true`: set it to `false`, `apply`, then destroy. The vault is scheduled for deletion (7–30 days), not removed at once.
 - The API log says `NotAuthorizedOrNotFound` reading the secret: the dynamic group or its policy is missing or still propagating. Re-apply `bootstrap/`; systemd keeps retrying the API every 10 s.
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).

@@ -267,8 +267,47 @@ Checked all 4 files: `200` with the correct `text/html` / `text/css`.
 
 **Viewing:** Console → Observability & Management → Logging → Log Search, or `oci logging-search search-logs`. Before the agent runs, the instance's **console history** shows the boot output.
 
-### 5.6 Faster boots
-The micro VMs spent minutes on `dnf` reading ~200 MB of repo metadata they don't need. The boot script now enables only BaseOS and AppStream.
+### 5.6 Boot failures on the micro VMs, then live
+**Problem:** after the Vault and logging changes, the new VMs stayed `CRITICAL` in the backend set for over 10 minutes and the site returned `502`.
+
+**How it was found:** the instance **console history** (no SSH needed) showed `Out of memory: Killed process (dnf)` about 11 minutes into boot. The 1 GB VM ran out of memory reading ~400 MB of repo metadata, `set -e` stopped the boot script, and nginx was never installed.
+
+**Fix** (in `modules/app-tier/cloud-init.sh.tftpl`):
+- a 2 GB swap file before anything else;
+- `dnf` limited to the BaseOS and AppStream repos, without weak dependencies.
+
+The VMs were replaced by terminating them; the instance pool relaunched them from the new configuration. The first one finished booting in under 10 minutes.
+
+**Verified through the load balancer:**
+
+| Check | Result |
+|---|---|
+| `/`, `/architecture.html`, `/about.html`, `/style.css` | 200 with the right content types, served from the private bucket via the PAR |
+| `/healthz` | 200 |
+| `http://` | 301 → `https://` |
+| sign-up, valid address | 200 "Thanks! You're on the list." (proves Vault → password → MySQL insert) |
+| same address again | 200, no duplicate row |
+| invalid address | 422 |
+| `GET /api/subscribe` | 403, POST only |
+
+LB access and error logs started arriving in OCI Logging within minutes.
+
+### 5.7 The domain doesn't resolve: a fault in the parent zone
+**Problem:** browsers couldn't reach the domain, and Let's Encrypt kept failing with `NXDOMAIN`.
+
+**Diagnosis** (`dig +norec NS <domain> @<server>` against each parent nameserver):
+- The `.yt` registry lists four nameservers for the free parent zone. Only one carried the delegation to OCI.
+- Two returned `NXDOMAIN` while reporting the **same SOA serial** as the good one, so they would never re-transfer the zone on their own.
+- The fourth listed nameserver had no address at all.
+- Public resolvers cached the `NXDOMAIN` answers. OCI's own nameservers answered correctly the whole time.
+
+**What was done:**
+- Reported the exact fault to the parent zone's operator: increase the serial or resync the secondaries, and fix the missing nameserver.
+- Let's Encrypt stays off (`-var letsencrypt=false`) until every parent nameserver delegates, so failed attempts don't count against the rate limit.
+- For local testing, an `/etc/hosts` entry points the domain at the LB IP. The browser shows the self-signed warning ("Not Secure": encrypted, but not verified).
+
+### 5.8 Looking at the data
+MySQL has no public endpoint. A Bastion **managed SSH session** to an app VM, then a query run on the VM using the same Vault read as the API, lists `site.subscribers` (README, "Look at the database").
 
 ---
 
@@ -281,4 +320,5 @@ The micro VMs spent minutes on `dnf` reading ~200 MB of repo metadata they don't
 6. **Compartments + a scoped group** keep a leaked key's damage small. Budgets catch surprise costs.
 7. **Services act as principals too:** MySQL needs its own policy to join NSGs, and VMs need a dynamic group to read secrets or ship logs.
 8. **Refactor with `moved` blocks**, and trust it only when the plan creates and destroys nothing.
-9. **DNS changes propagate unevenly.** Ask each authoritative server directly (`dig +norec @server`) before blaming your own config.
+9. **DNS changes propagate unevenly.** Ask each authoritative server directly (`dig +norec @server`) before blaming your own config. A parent zone whose secondaries share a stale serial will never fix itself.
+10. **Read the console before guessing.** The instance console history showed the OOM kill in one look; small VMs need swap for package installs.
