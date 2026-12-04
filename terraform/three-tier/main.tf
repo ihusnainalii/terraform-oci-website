@@ -40,9 +40,15 @@ variable "site_par_expires" {
 }
 
 variable "delete_protection" {
-  description = "Block deletion of the database and load balancer. Set false and apply before terraform destroy."
+  description = "Block deletion of the MySQL database. Set false and apply before terraform destroy."
   type        = bool
   default     = true
+}
+
+variable "lb_delete_protection" {
+  description = "Block deletion of the load balancer. Off by default: it also blocks removing backends, so the instance pool leaves dead backends behind on scale-in or replacement."
+  type        = bool
+  default     = false
 }
 
 variable "db_shape" {
@@ -134,7 +140,7 @@ module "load_balancer" {
   nsg_id            = module.network.nsg_ids["lb"]
   cert_pem          = module.certificate.cert_pem
   key_pem           = module.certificate.key_pem
-  delete_protection = var.delete_protection
+  delete_protection = var.lb_delete_protection
 }
 
 module "db_password" {

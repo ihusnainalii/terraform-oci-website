@@ -15,5 +15,7 @@ db_admin_password = "Change-me-123!"
 # letsencrypt = true
 # acme_email  = "alerts@example.com"
 
-# Deletion protection for MySQL and the LB (default true). Set false and apply before destroy.
+# Deletion protection for MySQL (default true). Set false and apply before destroy.
 # delete_protection = false
+# Deletion protection for the LB (default false: when on, the instance pool can't remove dead backends).
+# lb_delete_protection = true

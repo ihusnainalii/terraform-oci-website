@@ -241,7 +241,7 @@ Checked all 4 files: `200` with the correct `text/html` / `text/css`.
 **Still true:** Terraform state and the local tfvars hold the password (Terraform sets it on MySQL). Both are git-ignored.
 
 ### 5.2 Delete protection
-`delete_protection` (default `true`) sets `is_delete_protected` on MySQL and `is_delete_protection_enabled` on the LB. Set it to `false` and apply before `terraform destroy`.
+`delete_protection` (default `true`) sets `is_delete_protected` on MySQL and, at first, `is_delete_protection_enabled` on the LB. Set it to `false` and apply before `terraform destroy`. (The LB part was split off later, see 5.9.)
 
 ### 5.3 Private website bucket
 **Goal:** make the bucket private.
@@ -314,6 +314,18 @@ MySQL has no public endpoint. A Bastion **managed SSH session** to an app VM, th
 - The test row was removed with a parameterised `DELETE ... WHERE email = %s` (exactly 1 row), leaving only the real sign-up.
 - Each Bastion session was deleted right after use instead of waiting for its 30-minute expiry.
 
+### 5.9 LB delete protection vs. the instance pool
+**Problem:** after the VM replacements, the backend set kept four backends whose VMs no longer existed. It stayed `CRITICAL`, and the Console's smart check flagged it. Traffic was fine: the LB only routes to healthy backends.
+
+**Cause:** deleting a backend failed with `Conflict: [DeleteProtection] The backend is still used by the http listener`. The LB's delete protection also blocks removing backends from a backend set a listener uses, so the instance pool's own clean-up was refused.
+
+**Fix:**
+- Split the switch: `delete_protection` (MySQL, default `true`) and `lb_delete_protection` (default `false`).
+- Applied with only that one attribute changing, then removed the four stale backends with `oci lb backend delete`.
+- The backend set is `OK` with the two live VMs. MySQL is still delete-protected.
+
+**Why this trade-off:** the data lives in MySQL. The LB holds no data and Terraform recreates it in minutes. Leaving its protection on would leave a dead backend after every scale-in or VM replacement.
+
 ---
 
 ## Lessons in one place
@@ -327,3 +339,4 @@ MySQL has no public endpoint. A Bastion **managed SSH session** to an app VM, th
 8. **Refactor with `moved` blocks**, and trust it only when the plan creates and destroys nothing.
 9. **DNS changes propagate unevenly.** Ask each authoritative server directly (`dig +norec @server`) before blaming your own config. A parent zone whose secondaries share a stale serial will never fix itself.
 10. **Read the console before guessing.** The instance console history showed the OOM kill in one look; small VMs need swap for package installs.
+11. **A safety switch can break automation.** LB delete protection also stopped the instance pool from removing backends. Protect what holds data, and check what else a guard blocks.

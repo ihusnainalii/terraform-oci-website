@@ -65,7 +65,7 @@ terraform init && terraform apply               # ~15 min (MySQL); prints app_ur
 # with a domain: set the printed nameservers at the domain registrar, then apply again for the certificate
 ```
 
-Tear down in reverse: `terraform/three-tier/` (set `delete_protection = false` and apply first) → `terraform/site/` → `terraform/bootstrap/` (`terraform destroy` in each).
+Tear down in reverse: `terraform/three-tier/` (set `delete_protection = false` and apply first; MySQL is protected) → `terraform/site/` → `terraform/bootstrap/` (`terraform destroy` in each).
 
 Always run `terraform plan` before `apply` and read what it will create. Nothing is created until `yes` is typed.
 
@@ -150,7 +150,7 @@ What was built, in order: why each step, what it produced, and where it leads.
 - **Learned:** validate in the browser **and** on the server (the same rules in both), rate-limit at nginx, cap the request size, use a hidden honeypot field against bots, and never return database errors to the client. `python3 terraform/modules/app-tier/app/test_subscribe.py` checks the validation rules.
 
 ### Step 13: Secrets in OCI Vault, delete protection
-- **Did:** moved the DB password into **OCI Vault** (a vault, an HSM key and a secret). The app VMs read it at start-up as themselves (**instance principal**): `bootstrap/` adds a **dynamic group** matching every instance in the `three-tier` compartment and a policy that lets it `read secret-bundles` there. Also turned on **delete protection** for MySQL and the load balancer (`delete_protection`, default `true`).
+- **Did:** moved the DB password into **OCI Vault** (a vault, an HSM key and a secret). The app VMs read it at start-up as themselves (**instance principal**): `bootstrap/` adds a **dynamic group** matching every instance in the `three-tier` compartment and a policy that lets it `read secret-bundles` there. Also turned on **delete protection** for MySQL (`delete_protection`, default `true`). The load balancer has its own switch, `lb_delete_protection`, default `false` (see Step 16).
 - **Why:** before, the password sat in the VMs' launch script, which any process on the VM can read from the instance metadata service. Now the VM holds only the secret's OCID.
 - **Learned:** a dynamic group is a "group of machines": policies grant it permissions the same way as a user group. The `DEFAULT` vault type and the first 20 HSM key versions are Always Free. Deleting a vault is never instant: it's scheduled 7–30 days out.
 
@@ -170,6 +170,7 @@ What was built, in order: why each step, what it produced, and where it leads.
   - When a VM never gets healthy, read its **console history** (Compute → Instance → Console history, or `oci compute console-history capture`) before guessing.
   - DNS delegation is only as good as the parent's nameservers. The free parent zone had the delegation on one of its listed servers, two others answered NXDOMAIN with the **same SOA serial**, so they would never re-sync, and one listed server didn't exist. Public resolvers cached the NXDOMAIN, and Let's Encrypt can't validate either. Diagnose with `dig +norec NS <domain> @<each parent nameserver>`; fixing it is up to the parent zone's operator (or a different domain).
   - Until DNS works, `/etc/hosts` (`<LB IP> example.com www.example.com`) shows the real site on one machine, with the self-signed certificate warning.
+  - **LB delete protection blocks backend removal**: with it on, OCI refuses to delete a backend while a listener uses the backend set, so the instance pool left dead backends behind after VMs were replaced, and the backend set showed `CRITICAL`. LB protection is now a separate `lb_delete_protection` (default off); MySQL keeps `delete_protection` (default on). Stale backends were removed with `oci lb backend delete`.
 
 ### Where this goes next
 1. **CDN** in front of the LB (section 7).
@@ -419,7 +420,8 @@ The Bastion only accepts sessions from `admin_cidr`; if your public IP changed, 
 - MySQL `FAILED` with an authorization message: the MySQL resource-principal statements are missing from the policy (re-apply `bootstrap/`). Delete the failed DB system before retrying.
 - Let's Encrypt fails with `NXDOMAIN`: the domain isn't delegated to the OCI nameservers yet, **on every parent nameserver**. Check each one with `dig +norec NS example.com @<parent nameserver>`, then `apply` again. Until then, apply with `-var letsencrypt=false` so Terraform doesn't burn Let's Encrypt attempts (5 failures per hour).
 - App VMs never turn healthy: read the boot output in the instance's **console history**. On 1 GB micro VMs an `Out of memory: Killed process (dnf)` there means the swap step didn't run.
-- `terraform destroy` fails on MySQL and the LB while `delete_protection = true`: set it to `false`, `apply`, then destroy. The vault is scheduled for deletion (7–30 days), not removed at once.
+- `terraform destroy` fails on MySQL while `delete_protection = true` (and on the LB if you turned on `lb_delete_protection`): set it to `false`, `apply`, then destroy.
+- Backend set `CRITICAL` with backends whose IPs no VM has: leftovers from replaced VMs. Remove them with `oci lb backend delete --load-balancer-id <id> --backend-set-name app --backend-name <ip>:80`. If that says `[DeleteProtection]`, `lb_delete_protection` is on. The vault is scheduled for deletion (7–30 days), not removed at once.
 - The API log says `NotAuthorizedOrNotFound` reading the secret: the dynamic group or its policy is missing or still propagating. Re-apply `bootstrap/`; systemd keeps retrying the API every 10 s.
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
 - `terraform.tfstate` still contains the DB password (Terraform sets it on MySQL and writes the secret) and the certificate private keys. It's git-ignored, so keep it that way; for a team, keep state in a private, encrypted Object Storage bucket.
