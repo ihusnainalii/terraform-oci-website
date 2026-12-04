@@ -1,7 +1,8 @@
 terraform {
   required_providers {
-    oci = { source = "oracle/oci", version = ">= 6.0" }
-    tls = { source = "hashicorp/tls", version = ">= 4.0" }
+    oci  = { source = "oracle/oci", version = ">= 6.0" }
+    tls  = { source = "hashicorp/tls", version = ">= 4.0" }
+    acme = { source = "vancluever/acme", version = ">= 2.0" }
   }
 }
 
@@ -217,18 +218,75 @@ resource "oci_load_balancer_backend_set" "app" {
 }
 
 # ---------- HTTPS ----------
+# ---------- Let's Encrypt (DNS-01 challenge through the OCI DNS zone) ----------
+# Turn on only AFTER the registrar points the domain at the zone's nameservers:
+# Let's Encrypt checks the challenge TXT record over public DNS.
+variable "letsencrypt" {
+  type    = bool
+  default = false
+}
+variable "acme_email" {
+  type    = string
+  default = "" # expiry notices from Let's Encrypt
+}
+variable "acme_server_url" {
+  type    = string
+  default = "https://acme-v02.api.letsencrypt.org/directory" # staging: https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+provider "acme" {
+  server_url = var.acme_server_url
+}
+
 locals {
-  own_cert = var.tls_cert_file != ""
+  use_le   = var.letsencrypt && var.domain_name != ""
+  own_cert = !local.use_le && var.tls_cert_file != ""
+  # ponytail: reads the DEFAULT profile of ~/.oci/config; switch to explicit variables if you use several profiles
+  oci_cfg = file(pathexpand("~/.oci/config"))
+}
+
+resource "tls_private_key" "acme_account" {
+  count     = local.use_le ? 1 : 0
+  algorithm = "ECDSA"
+}
+
+resource "acme_registration" "this" {
+  count           = local.use_le ? 1 : 0
+  account_key_pem = tls_private_key.acme_account[0].private_key_pem
+  email_address   = var.acme_email
+}
+
+resource "acme_certificate" "site" {
+  count                     = local.use_le ? 1 : 0
+  account_key_pem           = acme_registration.this[0].account_key_pem
+  common_name               = var.domain_name
+  subject_alternative_names = ["www.${var.domain_name}"]
+  min_days_remaining        = 30 # any `terraform apply` in the last 30 days renews it
+  recursive_nameservers     = ["1.1.1.1:53", "8.8.8.8:53"]
+
+  dns_challenge {
+    provider = "oraclecloud"
+    config = {
+      OCI_TENANCY_OCID       = regex("tenancy=(\\S+)", local.oci_cfg)[0]
+      OCI_USER_OCID          = regex("user=(\\S+)", local.oci_cfg)[0]
+      OCI_PUBKEY_FINGERPRINT = regex("fingerprint=(\\S+)", local.oci_cfg)[0]
+      OCI_PRIVKEY_FILE       = pathexpand(regex("key_file=(\\S+)", local.oci_cfg)[0])
+      OCI_REGION             = var.region
+      OCI_COMPARTMENT_OCID   = var.compartment_ocid
+    }
+  }
+
+  depends_on = [oci_dns_zone.site]
 }
 
 resource "tls_private_key" "self_signed" {
-  count     = local.own_cert ? 0 : 1
+  count     = local.use_le || local.own_cert ? 0 : 1
   algorithm = "RSA"
   rsa_bits  = 2048
 }
 
 resource "tls_self_signed_cert" "self_signed" {
-  count                 = local.own_cert ? 0 : 1
+  count                 = local.use_le || local.own_cert ? 0 : 1
   private_key_pem       = tls_private_key.self_signed[0].private_key_pem
   validity_period_hours = 24 * 365
   allowed_uses          = ["key_encipherment", "digital_signature", "server_auth"]
@@ -238,8 +296,11 @@ resource "tls_self_signed_cert" "self_signed" {
 }
 
 locals {
-  cert_pem = local.own_cert ? file(var.tls_cert_file) : tls_self_signed_cert.self_signed[0].cert_pem
-  key_pem  = local.own_cert ? file(var.tls_key_file) : tls_private_key.self_signed[0].private_key_pem
+  # Let's Encrypt > supplied files > self-signed
+  cert_pem = (local.use_le ? "${acme_certificate.site[0].certificate_pem}${acme_certificate.site[0].issuer_pem}"
+  : local.own_cert ? file(var.tls_cert_file) : tls_self_signed_cert.self_signed[0].cert_pem)
+  key_pem = (local.use_le ? acme_certificate.site[0].private_key_pem
+  : local.own_cert ? file(var.tls_key_file) : tls_private_key.self_signed[0].private_key_pem)
 }
 
 resource "oci_load_balancer_certificate" "site" {

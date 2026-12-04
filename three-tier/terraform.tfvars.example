@@ -10,3 +10,7 @@ db_admin_password = "Change-me-123!"
 
 # Optional: host DNS for a domain in OCI (outputs the nameservers to set at the registrar)
 # domain_name = "example.com"
+
+# Optional: free Let's Encrypt cert for domain_name + www (enable after the registrar NS points at OCI)
+# letsencrypt = true
+# acme_email  = "alerts@example.com"
