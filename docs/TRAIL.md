@@ -309,6 +309,11 @@ LB access and error logs started arriving in OCI Logging within minutes.
 ### 5.8 Looking at the data
 MySQL has no public endpoint. A Bastion **managed SSH session** to an app VM, then a query run on the VM using the same Vault read as the API, lists `site.subscribers` (README, "Look at the database").
 
+- The first real sign-up from a browser was in the table next to the end-to-end test address.
+- The ids were 1 and 3: the repeated test insert was skipped by `INSERT IGNORE` (no duplicate row), but MySQL still used up id 2. That is normal.
+- The test row was removed with a parameterised `DELETE ... WHERE email = %s` (exactly 1 row), leaving only the real sign-up.
+- Each Bastion session was deleted right after use instead of waiting for its 30-minute expiry.
+
 ---
 
 ## Lessons in one place

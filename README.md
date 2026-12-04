@@ -394,6 +394,10 @@ ssh -i ~/.ssh/oci_three_tier -o ProxyCommand="ssh -i ~/.ssh/oci_three_tier -W %h
 sudo -u subscribe env $(sudo cat /etc/subscribe.env | xargs) python3 -c 'import sys; sys.path.insert(0,"/opt/subscribe"); import subscribe as s, os; s.PASSWORD=s.vault_secret(os.environ["DB_SECRET_ID"]); c=s.db("site").cursor(); c.execute("SELECT id,email,created_at FROM subscribers ORDER BY id"); [print(*r) for r in c]'
 ```
 
+To remove one address, run the same command with `c.execute("DELETE FROM subscribers WHERE email = %s", ("name@example.com",))` instead of the `SELECT` (parameterised, so only that exact address matches). Deleted ids are not reused.
+
+Close the session when done (`oci bastion session delete --session-id <session OCID>`); otherwise it expires after `--session-ttl`.
+
 The Bastion only accepts sessions from `admin_cidr`; if your public IP changed, update it and `apply`.
 
 ### Logs
