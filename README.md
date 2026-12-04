@@ -4,7 +4,7 @@ Two independent Terraform projects:
 
 | Folder | What it builds | Cost |
 |---|---|---|
-| `/` (root) | Animated coming-soon page (`index.html`) in a public Object Storage bucket | Always Free |
+| `/` (root) | Animated 3-page site (`index.html`, `architecture.html`, `about.html` + `style.css`) in a public Object Storage bucket | Always Free |
 | `three-tier/` | HTTPS Load Balancer → auto-scaled app VMs → private MySQL, inside one VCN | Always Free defaults |
 
 ---
@@ -41,7 +41,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  dev["Your Mac<br/>terraform apply"] -- "upload index.html" --> bucket[("Object Storage<br/>public bucket")]
+  dev["Your Mac<br/>terraform apply"] -- "upload *.html + style.css" --> bucket[("Object Storage<br/>public bucket")]
   user["Visitor"] -- "HTTPS GET" --> bucket
 ```
 
@@ -50,7 +50,7 @@ cp terraform.tfvars.example terraform.tfvars   # region + tenancy OCID
 terraform init && terraform apply              # prints the page URL
 ```
 
-Edit `index.html` (launch date is `LAUNCH` in the `<script>`), then re-run `terraform apply`. The bucket URL is already HTTPS. For your own domain on HTTPS, see section 5 (CDN).
+Edit any page (launch date is `LAUNCH` in `index.html`), then re-run `terraform apply`. To add a page, drop a new `.html` file in the root and add it to the `<nav>` in each page; Terraform uploads every `*.html` and `*.css` automatically. The bucket URL is already HTTPS. For your own domain on HTTPS, see section 5 (CDN).
 
 ---
 

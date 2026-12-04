@@ -28,12 +28,19 @@ resource "oci_objectstorage_bucket" "site" {
   access_type    = "ObjectRead" # anyone can GET objects; listing stays private
 }
 
-resource "oci_objectstorage_object" "index" {
+# Every page + the stylesheet. Add a new .html file and it's uploaded on the next apply.
+locals {
+  site_files = fileset(path.module, "{*.html,*.css}")
+  mime       = { html = "text/html", css = "text/css" }
+}
+
+resource "oci_objectstorage_object" "site" {
+  for_each     = local.site_files
   namespace    = data.oci_objectstorage_namespace.ns.namespace
   bucket       = oci_objectstorage_bucket.site.name
-  object       = "index.html"
-  content      = file("${path.module}/index.html")
-  content_type = "text/html"
+  object       = each.value
+  content      = file("${path.module}/${each.value}")
+  content_type = local.mime[regex("[^.]+$", each.value)]
 }
 
 output "url" {

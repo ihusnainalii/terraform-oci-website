@@ -1,0 +1,140 @@
+:root {
+  --paper: #f3efe6;
+  --ink: #161513;
+  --ink-soft: #57534e;
+  --line: rgba(22, 21, 19, .14);
+  --accent: #b8360b;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 400 1rem/1.6 Manrope, system-ui, sans-serif;
+  color: var(--ink); background: var(--paper);
+  overflow-x: hidden;
+}
+/* paper grain */
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35; z-index: 10;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.screen {
+  min-height: 100vh; min-height: 100dvh;
+  display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);
+}
+header, .hero, .stats, .how { width: min(100% - 2.5rem, 1180px); margin-inline: auto; }
+
+header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 1.5rem 0; border-bottom: 1px solid var(--line);
+  font-size: .85rem; letter-spacing: .04em; text-transform: uppercase;
+}
+.brand { font-weight: 700; letter-spacing: .12em; }
+.status { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink-soft); }
+.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: blink 1.6s steps(2, jump-none) infinite; }
+@keyframes blink { 50% { opacity: .25; } }
+
+/* ---------- hero ---------- */
+.hero { position: relative; align-self: center; padding: clamp(3rem, 9vh, 6rem) 0 3rem; }
+
+.eyebrow { margin: 0 0 1.25rem; font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+
+h1 {
+  margin: 0; max-width: 11ch;
+  font: 400 clamp(3.4rem, 11.5vw, 9.5rem)/.92 "Instrument Serif", Georgia, serif;
+  letter-spacing: -.025em;
+}
+h1 em { color: var(--accent); }
+.line { display: block; overflow: hidden; padding-bottom: .06em; }
+.line > span { display: inline-block; transform: translateY(110%); animation: rise 1.1s var(--ease) forwards; }
+@keyframes rise { to { transform: none; } }
+
+.lead { max-width: 30rem; margin: 2rem 0 0; font-size: clamp(1rem, 1.6vw, 1.125rem); color: var(--ink-soft); }
+
+.reveal { opacity: 0; transform: translateY(16px); animation: up .9s var(--ease) forwards; }
+@keyframes up { to { opacity: 1; transform: none; } }
+
+/* rotating badge */
+.badge {
+  position: absolute; right: 0; top: 50%; width: clamp(120px, 16vw, 190px); aspect-ratio: 1;
+  margin-top: calc(clamp(120px, 16vw, 190px) / -2); display: grid; place-items: center;
+}
+.badge > svg { position: absolute; inset: 0; width: 100%; height: 100%; animation: spin 18s linear infinite; }
+.badge text { font: 700 10.5px Manrope, sans-serif; letter-spacing: .32em; text-transform: uppercase; fill: var(--ink); }
+.badge .core {
+  width: 42%; aspect-ratio: 1; border-radius: 50%; background: var(--accent);
+  display: grid; place-items: center; color: var(--paper);
+  transition: transform .5s var(--ease);
+}
+.badge:hover .core { transform: rotate(-45deg) scale(1.08); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- countdown ---------- */
+.stats {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  margin: 0 auto 2.5rem; padding: 0; list-style: none;
+  border-top: 1px solid var(--line);
+}
+.stat { padding: 1.25rem 0 0 clamp(.75rem, 2vw, 1.5rem); border-left: 1px solid var(--line); }
+.stat:first-child { border-left: 0; padding-left: 0; }
+.num {
+  display: block; height: 1em; overflow: hidden;
+  font: 400 clamp(2.5rem, 7vw, 5rem)/1 "Instrument Serif", Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+.num > span { display: block; }
+.num > .tick { animation: roll .6s var(--ease); }
+@keyframes roll { from { transform: translateY(100%); } }
+.label { display: block; margin-top: .5rem; font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); }
+.live { grid-column: 1 / -1; padding-top: 1.25rem; font: italic 400 clamp(2rem, 5vw, 3.5rem) "Instrument Serif", serif; color: var(--accent); }
+
+
+/* ---------- diagrams ---------- */
+.how { padding: clamp(4rem, 10vw, 7rem) 0 5rem; }
+.how h2 { margin: 0 0 3rem; font: 400 clamp(2.5rem, 6vw, 4.5rem)/1 "Instrument Serif", Georgia, serif; letter-spacing: -.02em; }
+.how h2 em { color: var(--accent); }
+figure { margin: 0 0 4rem; }
+figcaption { display: flex; gap: 1rem; align-items: baseline; margin-bottom: 1.25rem; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+figcaption b { font: italic 400 1.6rem "Instrument Serif", serif; white-space: nowrap; }
+figcaption span { color: var(--ink-soft); font-size: .9rem; }
+.dg { display: block; width: 100%; height: auto; font-family: Manrope, sans-serif; }
+.dg .box { fill: #fbf9f4; stroke: var(--ink); stroke-width: 1.25; }
+.dg .hot { fill: var(--ink); }
+.dg .hot + text, .dg .hot ~ .on-ink { fill: var(--paper); }
+.dg .zone { fill: none; stroke: var(--ink); stroke-opacity: .35; stroke-dasharray: 4 4; }
+.dg .t { font-size: 14px; font-weight: 700; fill: var(--ink); }
+.dg .s { font-size: 11.5px; fill: var(--ink-soft); }
+.dg .z { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; fill: var(--ink-soft); }
+.dg .on-ink { fill: var(--paper); }
+.dg .wire { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-dasharray: 7 6; animation: flow 1.2s linear infinite; }
+.dg .wire.quiet { stroke: var(--ink-soft); stroke-dasharray: 2 5; animation-duration: 2.4s; }
+.dg .lbl { font-size: 11px; font-weight: 700; letter-spacing: .06em; fill: var(--accent); }
+@keyframes flow { to { stroke-dashoffset: -26; } }
+
+@media (max-width: 760px) {
+  .badge { position: relative; top: auto; margin-top: 2.5rem; }
+  .stats { grid-template-columns: repeat(2, 1fr); row-gap: 1.25rem; }
+  .stat:nth-child(3) { border-left: 0; padding-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .line > span, .reveal { transform: none; opacity: 1; }
+}
+
+/* ---------- nav ---------- */
+nav { display: flex; gap: clamp(1rem, 3vw, 2rem); }
+nav a { color: var(--ink-soft); text-decoration: none; padding: .5rem 0; background: linear-gradient(var(--accent), var(--accent)) left bottom / 0 1px no-repeat; transition: background-size .35s var(--ease), color .2s; }
+nav a:hover, nav a[aria-current] { color: var(--ink); background-size: 100% 1px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.brand { color: var(--ink); text-decoration: none; }
+
+/* ---------- inner pages ---------- */
+.page-head { padding-top: clamp(3rem, 8vw, 5rem); padding-bottom: 4rem; }
+.prose a { color: var(--accent); }
+.page-head h1 { max-width: none; font-size: clamp(3rem, 8vw, 6rem); }
+.prose { max-width: 38rem; color: var(--ink-soft); font-size: 1.075rem; }
+.prose h2 { margin: 2.5rem 0 .5rem; font: 400 2rem "Instrument Serif", Georgia, serif; color: var(--ink); }
+footer { width: min(100% - 2.5rem, 1180px); margin: 0 auto; padding: 1.5rem 0 2.5rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--ink-soft); }
+.how h1 { margin-bottom: 3rem; }
