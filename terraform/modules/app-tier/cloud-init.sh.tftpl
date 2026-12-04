@@ -2,8 +2,15 @@
 # First boot of each app VM (Oracle Linux 9). Rendered by Terraform: templatefile("cloud-init.sh.tftpl", ...)
 set -euo pipefail
 
-# only the two repos nginx and pip come from: skips ~200 MB of Ksplice/OCI repo metadata on the 1 GB micro VMs
-dnf install -y --disablerepo='*' --enablerepo=ol9_baseos_latest --enablerepo=ol9_appstream nginx python3-pip
+# 1 GB micro VMs: without swap, dnf gets OOM-killed while reading repo metadata
+if ! swapon --show | grep -q /swapfile; then
+  dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+  chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+fi
+
+# only the two repos nginx and pip come from (skips ~200 MB of Ksplice/OCI repo metadata)
+dnf install -y --setopt=install_weak_deps=False --disablerepo='*' --enablerepo=ol9_baseos_latest --enablerepo=ol9_appstream nginx python3-pip
 pip3 install --quiet PyMySQL oci   # oci = SDK to read the DB password from Vault
 
 # ---- subscription API ----
