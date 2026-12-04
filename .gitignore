@@ -1,5 +1,49 @@
+# Note: git does not allow comments at the end of a line - keep them on their own line.
+
+# ---- Terraform ----
+# downloaded providers (re-created by terraform init)
 .terraform/
+# state: contains the DB password, private keys and every OCID
 *.tfstate
 *.tfstate.*
-terraform.tfvars
+.terraform.tfstate.lock.info
+# saved plans contain variable values
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+# local-only overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# ---- Variable files (OCIDs, your IP, SSH key, DB password) ----
+*.tfvars
+*.tfvars.json
+*.auto.tfvars
+# the templates ARE committed
+!*.tfvars.example
+
+# ---- Keys and certificates (OCI API keys, TLS keys, Let's Encrypt) ----
 *.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+oci_three_tier*
+oci_api_key*
+.oci/
+
+# ---- Secrets / env ----
+.env
+.env.*
+*.secret
+secrets/
+
+# ---- Local tooling ----
+.DS_Store
+.claude/settings.local.json
+*.log
