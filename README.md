@@ -2,6 +2,8 @@
 
 A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, plus a full 3-tier web stack (load balancer → app servers → database), all built with Terraform and kept inside Always Free.
 
+**Full history** of every step, problem and fix from the start: [docs/TRAIL.md](docs/TRAIL.md).
+
 | Folder | What it builds | Run |
 |---|---|---|
 | `bootstrap/` | Compartments, deployer group + policy, budget alerts | Once, as tenancy admin |
