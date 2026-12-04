@@ -176,6 +176,22 @@ module "app_tier" {
   site_par_expires    = var.site_par_expires
 }
 
+# The app VMs' dynamic group (created in ../bootstrap), so the logging agent config targets them
+data "oci_identity_compartment" "this" {
+  id = var.compartment_ocid
+}
+data "oci_identity_dynamic_groups" "app" {
+  compartment_id = data.oci_identity_compartment.this.compartment_id # the tenancy (root)
+  name           = "three-tier-app-instances"
+}
+
+module "logging" {
+  source           = "../modules/logging"
+  compartment_ocid = var.compartment_ocid
+  lb_id            = module.load_balancer.id
+  dynamic_group_id = data.oci_identity_dynamic_groups.app.dynamic_groups[0].id
+}
+
 # SSH to the private VMs through managed sessions; no public IPs anywhere
 resource "oci_bastion_bastion" "bastion" {
   compartment_id               = var.compartment_ocid

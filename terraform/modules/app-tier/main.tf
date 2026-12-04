@@ -84,6 +84,10 @@ resource "oci_core_instance_configuration" "app" {
           name          = "Bastion"
           desired_state = "ENABLED"
         }
+        plugins_config { # ships log files to OCI Logging (modules/logging)
+          name          = "Custom Logs Monitoring"
+          desired_state = "ENABLED"
+        }
       }
     }
   }

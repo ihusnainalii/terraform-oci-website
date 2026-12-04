@@ -76,9 +76,10 @@ resource "oci_identity_policy" "deployers" {
 resource "oci_identity_policy" "app_secrets" {
   compartment_id = var.tenancy_ocid
   name           = "three-tier-app-secrets"
-  description    = "App VMs read the DB password from OCI Vault"
+  description    = "App VMs read the DB password from OCI Vault and push their logs to OCI Logging"
   statements = [
     "Allow dynamic-group ${oci_identity_dynamic_group.app.name} to read secret-bundles in compartment ${oci_identity_compartment.this["three-tier"].name}",
+    "Allow dynamic-group ${oci_identity_dynamic_group.app.name} to use log-content in compartment ${oci_identity_compartment.this["three-tier"].name}",
   ]
 }
 

@@ -19,6 +19,7 @@ terraform/
     database/                 MySQL HeatWave
     vault-secret/             OCI Vault + key + one secret (the DB password)
     static-site/              private bucket + every *.html/*.css of a folder
+    logging/                  OCI Logging: LB access/error logs + app VM log files
 docs/TRAIL.md                 full project history
 ```
 
@@ -158,12 +159,17 @@ What was built, in order: why each step, what it produced, and where it leads.
 - **Why:** nobody can fetch the pages except through the domain, and each module has one job, its own inputs and outputs, and can be read or reused alone.
 - **Learned:** `moved { from = ..., to = module.x... }` blocks tell Terraform that a resource only changed address, so the running stack was split into modules with **zero** resources recreated (the plan only says "has moved to"). OCI Object Storage only accepts HTTPS, so there is no plain-HTTP path to deny; access is controlled by IAM policies and PARs, not bucket policies.
 
+### Step 15: Central logs
+- **Did:** added `modules/logging`: an OCI Logging log group with the load balancer's access and error logs, and a custom log fed by the Oracle Cloud Agent on each app VM (nginx, boot script, sign-up API).
+- **Why:** one place to see requests, errors and app output without SSH.
+- **Learned:** the agent's *Custom Logs Monitoring* plugin tails files listed in a unified agent configuration, aimed at a dynamic group that needs `use log-content`. The first 10 GB/month are free.
+
 ### Where this goes next
 1. **CDN** in front of the LB (section 7).
 2. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
 3. **CI/CD:** run `terraform plan` on pull requests and `apply` on merge, using the least-privilege deployer user.
 4. **Least-privilege DB user:** a dedicated user with `INSERT` on `site.subscribers` instead of `admin`, also stored in Vault.
-5. **Observability:** Monitoring alarms (LB unhealthy backends, high CPU) and Logging for LB access logs.
+5. **Alarms:** Monitoring alarms (LB unhealthy backends, high CPU) sent to email.
 6. **WAF** on the load balancer for common attack filtering.
 
 ---
@@ -365,6 +371,18 @@ sequenceDiagram
 5. Open `app_url`, send the sign-up form, and check the row in MySQL (next paragraph).
 
 SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p -e 'SELECT * FROM site.subscribers'` shows the sign-ups. On the VM, `journalctl -u subscribe` shows the API log and `curl localhost/healthz` the health check.
+
+### Logs
+
+| Log (group `three-tier-logs`) | Contents |
+|---|---|
+| `lb-access` | every request: time, client IP, path, status, latency |
+| `lb-error` | LB errors, e.g. failing backends |
+| `app-vms` | nginx access/error, `/var/log/cloud-init-output.log`, `/var/log/subscribe.log` (field `tailed_path` says which) |
+
+- **Console:** Observability & Management → Logging → Log Search → compartment `three-tier`, log group `three-tier-logs`.
+- **CLI:** `oci logging-search search-logs --search-query 'search "<compartment-ocid>/<log-group-ocid>" | sort by datetime desc' --time-start <ISO time> --time-end <ISO time>`
+- **Before the agent runs** (a VM that won't boot): Compute → Instance → Console history shows the boot output.
 
 ### Gotchas
 - `401-NotAuthenticated` right after creating an API key or compartment: wait a minute and re-run. It's propagation delay, not a wrong key.

@@ -2,7 +2,8 @@
 # First boot of each app VM (Oracle Linux 9). Rendered by Terraform: templatefile("cloud-init.sh.tftpl", ...)
 set -euo pipefail
 
-dnf install -y nginx python3-pip
+# only the two repos nginx and pip come from: skips ~200 MB of Ksplice/OCI repo metadata on the 1 GB micro VMs
+dnf install -y --disablerepo='*' --enablerepo=ol9_baseos_latest --enablerepo=ol9_appstream nginx python3-pip
 pip3 install --quiet PyMySQL oci   # oci = SDK to read the DB password from Vault
 
 # ---- subscription API ----
@@ -27,6 +28,9 @@ Wants=network-online.target
 [Service]
 User=subscribe
 EnvironmentFile=/etc/subscribe.env
+# to a file, so the logging agent can ship it (systemd opens it, so ProtectSystem doesn't block it)
+StandardOutput=append:/var/log/subscribe.log
+StandardError=append:/var/log/subscribe.log
 ExecStart=/usr/bin/python3 /opt/subscribe/subscribe.py
 Restart=always
 RestartSec=10

@@ -180,8 +180,95 @@ Checked all 4 files: `200` with the correct `text/html` / `text/css`.
 
 **Commit:** `f61cb74` Harden .gitignore for state, tfvars, keys and env files
 
-### 4.7 3-tier stack deployed
-_In progress at the time of writing. The outcome is recorded below._
+### 4.7 3-tier stack: first apply and capacity
+**Problem:** A1 (ARM) VMs failed with **Out of host capacity** in a single-AD region; the instance pool hung in *provisioning*.
+
+**Fix:** stopped Terraform, terminated the stuck pool, and switched to `VM.Standard.E2.1.Micro` (Always Free, max 2) with `app_max_size = 2`. `shape_config` is now only sent for `.Flex` shapes.
+
+**Problem:** the Bastion was planned for replacement on every run. **Cause:** `bastion_type = "standard"` vs the API's `"STANDARD"`. **Fix:** upper case.
+
+### 4.8 MySQL failed to create
+**Problem:** the DB system went to `FAILED` with an authorization error.
+
+**Cause:** a MySQL DB system attached to NSGs acts as itself (a *resource principal*) to create its VNIC and join the NSGs, and no policy allowed that.
+
+**Fix:** two `Allow any-user ... where request.principal.type='mysqldbsystem'` statements in `bootstrap/`. Deleted the failed DB system and re-applied.
+
+### 4.9 Custom domain and Let's Encrypt
+**Goal:** serve the site on a free domain with a trusted certificate.
+
+**Built:**
+- Optional OCI DNS zone (`domain_name`) with `A` records for the apex and `www` → LB IP; output `nameservers`.
+- Let's Encrypt via the `vancluever/acme` provider, DNS-01 challenge on the OCI zone (credentials read from `~/.oci/config`), checked against the zone's own nameservers.
+- The registrar's nameservers were set to the four OCI ones.
+
+**Problems:**
+- The zone was created with the CLI while a Terraform run held the state lock; brought into state with `terraform import`.
+- Public resolvers cached "no such domain": `recursive_nameservers` points the ACME check at the zone itself.
+- `go-jose: unknown/unsupported algorithm`: `tls_private_key` with `ECDSA` defaults to the P224 curve. **Fix:** `ecdsa_curve = "P256"`.
+- Let's Encrypt still saw `NXDOMAIN`: only 3 of the parent zone's 5 nameservers carried the delegation yet; it validates from several places and hit a stale one. **Fix:** wait for the parent's zone refresh, then apply with `letsencrypt = true`.
+
+**Cost note:** OCI DNS is billed per million queries, so it isn't strictly free; for a demo site it rounds to $0, and the $1 budget catches anything else.
+
+### 4.10 Email sign-up
+**Goal:** a sign-up field with proper validation, saved to the database.
+
+**Built:**
+- A form on the home page, validated in the browser with the same rules as the server, with a hidden honeypot field.
+- `app/subscribe.py`: a small stdlib HTTP API on `127.0.0.1:8080` that validates again and does `INSERT IGNORE INTO site.subscribers`. It never returns database errors to the client.
+- nginx on each VM: pages proxied from the bucket, `/api/subscribe` rate-limited (5/min per visitor, real IP from the LB), body capped at 1 KB, POST only.
+- `test_subscribe.py`: 3 valid and 21 invalid addresses.
+
+**Problem:** autoscaling rejected `min = max = 2` ("Maximum capacity must be greater than the minimum"). **Fix:** min 1, initial 2, max 2.
+
+### 4.11 Git history and push
+- Every commit was rewritten without co-author lines and with the project's commit email (`git filter-branch`), then `main` was pushed to GitHub after a scan for state, tfvars, keys and IDs.
+
+---
+
+## Phase 5: Hardening and structure
+
+### 5.1 Secrets in OCI Vault
+**Problem:** the DB password was in the VMs' launch script, which any process on the VM can read from the instance metadata service.
+
+**Built:**
+- `bootstrap/`: a **dynamic group** of all instances in the `three-tier` compartment, and a policy: `read secret-bundles` in that compartment.
+- A `DEFAULT` vault (Always Free), an HSM key (first 20 versions free) and a secret holding the password.
+- The API reads the secret at start-up with the VM's **instance principal**; the env file only holds the secret's OCID.
+
+**Problem:** replacing the instance configuration failed with `409 Conflict: associated to one or more Instance Pools`. **Fix:** `create_before_destroy` on the instance configuration, so the pool switches to the new one first.
+
+**Still true:** Terraform state and the local tfvars hold the password (Terraform sets it on MySQL). Both are git-ignored.
+
+### 5.2 Delete protection
+`delete_protection` (default `true`) sets `is_delete_protected` on MySQL and `is_delete_protection_enabled` on the LB. Set it to `false` and apply before `terraform destroy`.
+
+### 5.3 Private website bucket
+**Goal:** make the bucket private.
+
+**Built:** `access_type = "NoPublicAccess"`, and a read-only **pre-authenticated request** (`AnyObjectRead`, no listing, expiry `site_par_expires`) that nginx proxies to. The public object URLs now return 404.
+
+**Learned:** OCI has no S3-style bucket policies; access is IAM policies plus PARs. Object Storage only accepts HTTPS (port 80 doesn't connect), so there is no plain-HTTP path to deny.
+
+### 5.4 Folders and modules
+**Goal:** a folder for the website, one for Terraform, and Terraform modules.
+
+**Built:** `website/` for the pages; `terraform/bootstrap`, `terraform/site`, `terraform/three-tier`; and modules `network`, `load-balancer`, `certificate`, `dns`, `app-tier`, `database`, `vault-secret`, `static-site`, `logging`.
+
+**How the live stack survived:** `moved.tf` maps every old resource address to its module address. The plans only said "has moved to", with **nothing recreated**. Terraform refuses `-target` while moves are pending, so that apply ran in full with `letsencrypt=false` to avoid a Let's Encrypt attempt before DNS was ready.
+
+### 5.5 Central logs
+**Goal:** a log server to look at.
+
+**Built** (`modules/logging`, OCI Logging, first 10 GB/month free):
+- LB access and error logs.
+- A custom log fed by the Oracle Cloud Agent (*Custom Logs Monitoring* plugin) on each VM: nginx, the boot script output and the sign-up API (now written to `/var/log/subscribe.log`).
+- `bootstrap/`: the dynamic group may `use log-content`.
+
+**Viewing:** Console → Observability & Management → Logging → Log Search, or `oci logging-search search-logs`. Before the agent runs, the instance's **console history** shows the boot output.
+
+### 5.6 Faster boots
+The micro VMs spent minutes on `dnf` reading ~200 MB of repo metadata they don't need. The boot script now enables only BaseOS and AppStream.
 
 ---
 
@@ -192,3 +279,6 @@ _In progress at the time of writing. The outcome is recorded below._
 4. **Policies control API actions; NSGs control traffic.** Different tools, different jobs.
 5. **Secrets live in tfvars and state, so neither goes in git.** Verify with `git check-ignore` and scan the history.
 6. **Compartments + a scoped group** keep a leaked key's damage small. Budgets catch surprise costs.
+7. **Services act as principals too:** MySQL needs its own policy to join NSGs, and VMs need a dynamic group to read secrets or ship logs.
+8. **Refactor with `moved` blocks**, and trust it only when the plan creates and destroys nothing.
+9. **DNS changes propagate unevenly.** Ask each authoritative server directly (`dig +norec @server`) before blaming your own config.
