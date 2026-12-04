@@ -43,7 +43,7 @@ h1 {
   letter-spacing: -.025em;
 }
 h1 em { color: var(--accent); }
-.line { display: block; overflow: hidden; padding-bottom: .06em; }
+.line { display: block; overflow: hidden; padding: 0 .12em .2em; margin: 0 -.12em -.14em; } /* room for descenders + italic overhang */
 .line > span { display: inline-block; transform: translateY(110%); animation: rise 1.1s var(--ease) forwards; }
 @keyframes rise { to { transform: none; } }
 
