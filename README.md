@@ -1,6 +1,6 @@
 # Oracle Cloud Infrastructure (OCI) with Terraform
 
-A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, plus a full 3-tier web stack (load balancer → app servers → database), all built with Terraform and kept inside Always Free.
+A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, plus a full 3-tier web stack (load balancer → app servers → database) that serves the site on a custom domain with a Let's Encrypt certificate and saves email sign-ups to MySQL, all built with Terraform and kept inside Always Free.
 
 **Full history** of every step, problem and fix from the start: [docs/TRAIL.md](docs/TRAIL.md).
 
@@ -8,7 +8,7 @@ A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, p
 |---|---|---|
 | `bootstrap/` | Compartments, deployer group + policy, budget alerts | Once, as tenancy admin |
 | `/` (root) | Website (`index.html`, `architecture.html`, `about.html`, `style.css`) in a public bucket | Any time |
-| `three-tier/` | VCN, HTTPS load balancer, auto-scaled app VMs, MySQL, Bastion | Any time |
+| `three-tier/` | VCN, HTTPS load balancer, auto-scaled app VMs (nginx + sign-up API), MySQL, Bastion, optional DNS zone + Let's Encrypt | Any time |
 
 ---
 
@@ -39,7 +39,9 @@ terraform init && terraform apply               # prints url → open it
 # 5. 3-tier stack
 cd three-tier
 cp terraform.tfvars.example terraform.tfvars    # compartment_ocids["three-tier"], SSH key, admin IP, DB password
-terraform init && terraform apply               # ~15 min (MySQL); prints app_url
+                                                # optional: domain_name, letsencrypt = true, acme_email
+terraform init && terraform apply               # ~15 min (MySQL); prints app_url and nameservers
+# with a domain: set the printed nameservers at the domain registrar, then apply again for the certificate
 ```
 
 Tear down in reverse: `three-tier/` → root → `bootstrap/` (`terraform destroy` in each).
@@ -106,15 +108,33 @@ What was built, in order: why each step, what it produced, and where it leads.
   - Right after a new API key or compartment is created, some calls fail with **`401-NotAuthenticated`** for a minute or two while it propagates. Re-running `terraform apply` finishes the job, and Terraform only creates what's still missing.
   - A separate SSH key for the servers (`~/.ssh/oci_three_tier`) keeps it apart from other keys (Git, other clouds).
 
+### Step 10: Website deployed, and a capacity surprise
+- **Did:** applied the website (5 objects), then the 3-tier stack.
+- **Learned:**
+  - `ObjectRead` lets anyone **list** the bucket. Switched to `ObjectReadWithoutList` and checked with `curl`: pages `200`, listing `404`.
+  - A1 (ARM) VMs failed with **Out of host capacity** in a single-AD region, and the instance pool sat in *provisioning*. Switched to `VM.Standard.E2.1.Micro` (also Always Free, max 2 per tenancy) with `app_max_size = 2`. `shape_config` is only sent for `.Flex` shapes.
+  - MySQL went to **FAILED** when NSGs were attached: the MySQL service needs its own policy to add its VNIC to NSGs in the compartment. Added the resource-principal statements to `bootstrap/` (see section 3).
+
+### Step 11: Custom domain + Let's Encrypt
+- **Did:** added an optional OCI **DNS zone** (`domain_name`) with `A` records for the apex and `www` pointing at the LB IP, and a **Let's Encrypt** certificate issued by Terraform with the `vancluever/acme` provider using a DNS-01 challenge on that zone.
+- **Why:** a real certificate removes the browser warning, and Terraform renews it on any `apply` within 30 days of expiry.
+- **Learned:**
+  - The registrar must **delegate** the domain: set its nameservers to the four `nameservers` Terraform prints. Until then, nothing resolves.
+  - Public resolvers cache "does not exist" answers for a while, so the ACME check queries the zone's **own** nameservers (`recursive_nameservers`).
+  - LB certificates can't be edited, so a new cert gets a new name (`site-<hash>`) and replaces the old one with `create_before_destroy`.
+
+### Step 12: Email sign-up saved to MySQL
+- **Did:** added a sign-up form to the home page and a small Python API on each app VM (`three-tier/app/subscribe.py`) that writes to `site.subscribers` in MySQL. nginx serves the pages (proxied from the bucket) and forwards `/api/subscribe` to the API.
+- **Why:** it makes the 3-tier stack real: browser → LB → app → database.
+- **Learned:** validate in the browser **and** on the server (the same rules in both), rate-limit at nginx, cap the request size, use a hidden honeypot field against bots, and never return database errors to the client. `python3 three-tier/app/test_subscribe.py` checks the validation rules.
+
 ### Where this goes next
-1. **Apply it:** `terraform apply` in the root (website) and `three-tier/`, then confirm the site URL and the LB round-robin.
-2. **Real domain + certificate:** Let's Encrypt cert on the LB, DNS records pointing at it (section 6).
-3. **CDN** in front of the bucket and LB (section 7).
-4. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
-5. **CI/CD:** run `terraform plan` on pull requests and `apply` on merge, using the least-privilege deployer user.
-6. **A real app tier:** replace the nginx demo page with an app that reads and writes MySQL. Keep the DB password in **OCI Vault**.
-7. **Observability:** Monitoring alarms (LB unhealthy backends, high CPU) and Logging for LB access logs.
-8. **WAF** on the load balancer for common attack filtering.
+1. **CDN** in front of the LB (section 7).
+2. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
+3. **CI/CD:** run `terraform plan` on pull requests and `apply` on merge, using the least-privilege deployer user.
+4. **Secrets:** move the DB password from the VM's env file into **OCI Vault**, and use a dedicated DB user instead of `admin`.
+5. **Observability:** Monitoring alarms (LB unhealthy backends, high CPU) and Logging for LB access logs.
+6. **WAF** on the load balancer for common attack filtering.
 
 ---
 
@@ -169,6 +189,15 @@ flowchart TB
   bud["Budgets: $1/month each<br/>email at 100%"] -.-> cs & tt
 ```
 
+The policy also lets the **MySQL service itself** attach its network card to NSGs in each compartment (without this, a DB system with `nsg_ids` fails to create):
+
+```
+Allow any-user to {NETWORK_SECURITY_GROUP_UPDATE_MEMBERS} in compartment three-tier
+  where all {request.principal.type='mysqldbsystem', request.resource.compartment.id='<compartment OCID>'}
+Allow any-user to {VNIC_CREATE, VNIC_UPDATE, VNIC_ASSOCIATE_NETWORK_SECURITY_GROUP, VNIC_DISASSOCIATE_NETWORK_SECURITY_GROUP} in compartment three-tier
+  where all {...same condition...}
+```
+
 A user can be in several groups and gets their combined access. Different groups can get different access to the same compartment (for example `read all-resources` vs `manage mysql-family`).
 
 ### Run it
@@ -215,17 +244,17 @@ terraform init && terraform apply              # prints the URL
 
 ```mermaid
 flowchart TB
-  user(["Visitors"]) -- "HTTPS 443<br/>(80 → 301 → 443)" --> igw["Internet Gateway"]
+  user(["Visitors"]) -- "DNS: example.com → LB IP" --> dns["OCI DNS zone"]
+  user -- "HTTPS 443<br/>(80 → 301 → 443)" --> igw["Internet Gateway"]
 
   subgraph comp["Compartment: three-tier"]
   subgraph vcn["VCN 10.0.0.0/16"]
     subgraph pub["Public subnet 10.0.1.0/24"]
-      lb["Load Balancer (flexible, 10 Mbps)<br/>TLS terminates here · lb-nsg"]
+      lb["Load Balancer (flexible, 10 Mbps)<br/>Let's Encrypt cert · TLS terminates here · lb-nsg"]
     end
     subgraph app["App subnet 10.0.2.0/24 (private)"]
-      vm1["App VM · FD-1 · app-nsg"]
-      vm2["App VM · FD-2 · app-nsg"]
-      vm3["App VM · FD-3<br/>(autoscale, CPU > 70%)"]
+      vm1["App VM · FD-1 · app-nsg<br/>nginx + sign-up API"]
+      vm2["App VM · FD-2 · app-nsg<br/>nginx + sign-up API"]
       bastion["Bastion"]
     end
     subgraph db["DB subnet 10.0.3.0/24 (private)"]
@@ -238,11 +267,10 @@ flowchart TB
 
   igw --> lb
   lb -- "HTTP 80" --> vm1 & vm2
-  lb -.-> vm3
   vm1 & vm2 -- "3306" --> mysql
   bastion -. "SSH 22" .-> vm1
   vm1 & vm2 -. "package updates" .-> nat
-  vm1 & vm2 -. "OCI services" .-> sgw
+  vm1 & vm2 -. "pages from the bucket" .-> sgw
   admin(["Admin (admin_cidr only)"]) -. "managed SSH session" .-> bastion
 ```
 
@@ -275,15 +303,18 @@ sequenceDiagram
   participant LB as Load Balancer
   participant VM as App VM
   participant DB as MySQL
-  B->>LB: http://ip
-  LB-->>B: 301 → https://ip
-  B->>LB: TLS handshake (certificate on LB)
+  participant OS as Object Storage
+  B->>LB: http://example.com
+  LB-->>B: 301 → https://example.com
+  B->>LB: TLS handshake (Let's Encrypt cert on LB)
   B->>LB: GET / (encrypted)
   LB->>VM: GET / (HTTP, inside private VCN)
-  VM->>DB: query (MySQL, TLS by default)
-  DB-->>VM: rows
-  VM-->>LB: 200 HTML
-  LB-->>B: 200 HTML (encrypted)
+  VM->>OS: nginx fetches index.html from the bucket
+  VM-->>B: 200 HTML (via LB, encrypted)
+  B->>LB: POST /api/subscribe {email}
+  LB->>VM: nginx (rate limit, 1 KB cap) → API on 127.0.0.1:8080
+  VM->>DB: INSERT IGNORE INTO site.subscribers
+  VM-->>B: 200 "Thanks! You're on the list." (via LB)
 ```
 
 ### Deploy
@@ -291,37 +322,43 @@ sequenceDiagram
 1. Run `bootstrap/` (section 3) and copy the `three-tier` compartment OCID.
 2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; for `ssh_public_key` create a dedicated key with `ssh-keygen -t ed25519 -f ~/.ssh/oci_three_tier` and paste `~/.ssh/oci_three_tier.pub`).
 3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
-4. Open `app_url` and refresh: the hostname changes as the LB round-robins.
+4. With `domain_name` set: copy the printed `nameservers` to the domain registrar, wait for the delegation, and `apply` again if the certificate step failed.
+5. Open `app_url`, send the sign-up form, and check the row in MySQL (next paragraph).
 
-SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p` proves the app → DB path.
+SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p -e 'SELECT * FROM site.subscribers'` shows the sign-ups. On the VM, `journalctl -u subscribe` shows the API log and `curl localhost/healthz` the health check.
 
 ### Gotchas
 - `401-NotAuthenticated` right after creating an API key or compartment: wait a minute and re-run. It's propagation delay, not a wrong key.
 - `admin_cidr` is the admin's current public IP. If that IP changes (new network, ISP reconnect), update it and `apply`, or the Bastion refuses the session.
-- `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
+- `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E2.1.Micro"` with `app_max_size = 2` (still free).
+- MySQL `FAILED` with an authorization message: the MySQL resource-principal statements are missing from the policy (re-apply `bootstrap/`). Delete the failed DB system before retrying.
+- Let's Encrypt fails with `NXDOMAIN`: the domain isn't delegated to the OCI nameservers yet. Check with `dig NS example.com`, then `apply` again.
 - `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
-- `terraform.tfstate` contains the DB password and the self-signed key. It's git-ignored, so keep it that way.
+- `terraform.tfstate` contains the DB password and the certificate private keys. It's git-ignored, so keep it that way.
 
 ---
 
-## 6. HTTPS certificate
+## 6. HTTPS certificate and custom domain
 
-All browser traffic is HTTPS: port 80 only answers with a 301 redirect to 443.
+All browser traffic is HTTPS: port 80 only answers with a 301 redirect to 443. The certificate is chosen in this order:
 
-- **No domain yet (default):** a self-signed certificate is generated. Traffic is encrypted, but the browser shows a warning.
-- **Custom domain:**
+1. **Let's Encrypt (recommended):** Terraform creates the DNS zone, the records and a trusted certificate.
 
-  ```bash
-  brew install certbot
-  sudo certbot certonly --manual --preferred-challenges dns -d www.example.com
-  ```
-  Add the TXT record certbot shows at the DNS provider, then:
-  ```hcl
-  # three-tier/terraform.tfvars
-  tls_cert_file = "/etc/letsencrypt/live/www.example.com/fullchain.pem"
-  tls_key_file  = "/etc/letsencrypt/live/www.example.com/privkey.pem"
-  ```
-  Run `terraform apply` and create an `A` record `www.example.com → <LB IP>` (OCI DNS or any DNS provider). Let's Encrypt certs last 90 days: renew, then `apply` again.
+   ```hcl
+   # three-tier/terraform.tfvars
+   domain_name = "example.com"
+   letsencrypt = true
+   acme_email  = "admin@example.com"
+   ```
+
+   - `terraform apply` creates the OCI DNS zone and `A` records (`example.com`, `www.example.com` → LB IP) and prints `nameservers`.
+   - At the domain registrar, replace the nameservers with those four. `dig NS example.com +short` shows when it's live.
+   - The ACME provider proves ownership with a `TXT` record in the zone (DNS-01), using the same `~/.oci/config` key. The cert covers the apex and `www`.
+   - Renewal: any `apply` within 30 days of expiry gets a new cert and swaps it on the LB.
+   - Testing? Point `acme_server_url` at the Let's Encrypt **staging** URL first to avoid the production rate limits.
+
+2. **Your own certificate files:** set `tls_cert_file` / `tls_key_file` to the PEM files.
+3. **Nothing set:** a self-signed certificate. Encrypted, but the browser warns.
 
 For encryption all the way to the VMs, add `ssl_configuration` to the backend set and serve TLS from nginx.
 
