@@ -53,7 +53,7 @@ What was built, in order: why each step, what it produced, and where it leads.
 ### Step 1: A static page on Object Storage
 - **Did:** wrote a single `index.html` and hosted it in a public Object Storage bucket.
 - **Why:** it's the simplest way to put a page online in OCI. No server to patch, nothing to scale, free.
-- **Learned:** Object Storage has a **namespace** (unique per tenancy). A bucket's `access_type = "ObjectRead"` lets anyone read objects without being able to list the bucket. Every object gets an HTTPS URL: `objectstorage.<region>.oraclecloud.com/n/<namespace>/b/<bucket>/o/<object>`.
+- **Learned:** Object Storage has a **namespace** (unique per tenancy). `access_type = "ObjectReadWithoutList"` lets anyone read a file by name but not list the bucket (plain `"ObjectRead"` also allows listing, which we caught after the first deploy). Every object gets an HTTPS URL: `objectstorage.<region>.oraclecloud.com/n/<namespace>/b/<bucket>/o/<object>`.
 - **Leads to:** custom domain + CDN in front of the bucket (section 7).
 
 ### Step 2: Terraform instead of clicking

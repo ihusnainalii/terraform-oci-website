@@ -25,7 +25,7 @@ resource "oci_objectstorage_bucket" "site" {
   compartment_id = var.compartment_ocid
   namespace      = data.oci_objectstorage_namespace.ns.namespace
   name           = var.bucket_name
-  access_type    = "ObjectRead" # anyone can GET objects; listing stays private
+  access_type    = "ObjectReadWithoutList" # anyone can GET a file by name; nobody can list the bucket
 }
 
 # Every page + the stylesheet. Add a new .html file and it's uploaded on the next apply.
