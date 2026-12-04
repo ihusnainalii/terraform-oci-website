@@ -7,3 +7,6 @@ db_admin_password = "Change-me-123!"
 # Optional: real certificate for a custom domain (otherwise a self-signed one is generated)
 # tls_cert_file = "/etc/letsencrypt/live/example.com/fullchain.pem"
 # tls_key_file  = "/etc/letsencrypt/live/example.com/privkey.pem"
+
+# Optional: host DNS for a domain in OCI (outputs the nameservers to set at the registrar)
+# domain_name = "example.com"

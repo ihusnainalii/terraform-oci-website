@@ -439,3 +439,36 @@ output "db_private_ip" {
 output "bastion_id" {
   value = oci_bastion_bastion.bastion.id
 }
+
+# ---------- DNS (optional): set domain_name to host the zone in OCI ----------
+variable "domain_name" {
+  type    = string
+  default = "" # e.g. "example.com"; empty = no DNS zone
+}
+
+resource "oci_dns_zone" "site" {
+  count          = var.domain_name == "" ? 0 : 1
+  compartment_id = var.compartment_ocid
+  name           = var.domain_name
+  zone_type      = "PRIMARY"
+}
+
+# apex + www -> load balancer
+resource "oci_dns_rrset" "a" {
+  for_each        = var.domain_name == "" ? toset([]) : toset([var.domain_name, "www.${var.domain_name}"])
+  zone_name_or_id = oci_dns_zone.site[0].id
+  compartment_id  = var.compartment_ocid
+  domain          = each.value
+  rtype           = "A"
+  items {
+    domain = each.value
+    rtype  = "A"
+    rdata  = oci_load_balancer_load_balancer.lb.ip_address_details[0].ip_address
+    ttl    = 300
+  }
+}
+
+output "nameservers" {
+  description = "Set these as NS1-NS4 at the domain registrar"
+  value       = var.domain_name == "" ? [] : oci_dns_zone.site[0].nameservers[*].hostname
+}
