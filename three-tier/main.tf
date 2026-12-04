@@ -23,7 +23,18 @@ variable "db_admin_password" {
 
 variable "app_shape" {
   type    = string
-  default = "VM.Standard.A1.Flex" # Always Free ARM. If "Out of host capacity", try VM.Standard.E4.Flex (paid)
+  default = "VM.Standard.A1.Flex" # Always Free ARM. If "Out of host capacity": VM.Standard.E2.1.Micro (free, tiny) or VM.Standard.E4.Flex (paid)
+}
+variable "site_bucket" {
+  type    = string
+  default = "coming-soon-site" # bucket created by the root folder; the app VMs serve its pages
+}
+data "oci_objectstorage_namespace" "ns" {
+  compartment_id = var.compartment_ocid
+}
+variable "app_max_size" {
+  type    = number
+  default = 3 # A1: 3 x 1 OCPU fits the 4-OCPU free limit. E2.1.Micro: max 2 are free
 }
 variable "db_shape" {
   type    = string
@@ -213,7 +224,7 @@ resource "oci_load_balancer_backend_set" "app" {
   health_checker {
     protocol = "HTTP"
     port     = 80
-    url_path = "/"
+    url_path = "/healthz"
   }
 }
 
@@ -262,7 +273,8 @@ resource "acme_certificate" "site" {
   common_name               = var.domain_name
   subject_alternative_names = ["www.${var.domain_name}"]
   min_days_remaining        = 30 # any `terraform apply` in the last 30 days renews it
-  recursive_nameservers     = ["1.1.1.1:53", "8.8.8.8:53"]
+  # ask the zone's own OCI nameservers, so public resolver caches can't delay the check
+  recursive_nameservers = [for ns in oci_dns_zone.site[0].nameservers : "${trimsuffix(ns.hostname, ".")}:53"]
 
   dns_challenge {
     provider = "oraclecloud"
@@ -374,9 +386,12 @@ resource "oci_core_instance_configuration" "app" {
     launch_details {
       compartment_id = var.compartment_ocid
       shape          = var.app_shape
-      shape_config {
-        ocpus         = 1
-        memory_in_gbs = 6
+      dynamic "shape_config" { # only Flex shapes take a size; fixed shapes (E2.1.Micro) don't
+        for_each = strcontains(var.app_shape, "Flex") ? [1] : []
+        content {
+          ocpus         = 1
+          memory_in_gbs = 6
+        }
       }
       create_vnic_details {
         assign_public_ip = false
@@ -388,7 +403,13 @@ resource "oci_core_instance_configuration" "app" {
       }
       metadata = {
         ssh_authorized_keys = var.ssh_public_key
-        user_data           = base64encode(file("${path.module}/cloud-init.sh"))
+        user_data = base64encode(templatefile("${path.module}/cloud-init.sh.tftpl", {
+          app_py         = file("${path.module}/app/subscribe.py")
+          db_host        = oci_mysql_mysql_db_system.db.ip_address
+          db_password    = var.db_admin_password
+          lb_subnet_cidr = local.subnets.public.cidr
+          site_url       = "https://objectstorage.${var.region}.oraclecloud.com/n/${data.oci_objectstorage_namespace.ns.namespace}/b/${var.site_bucket}/o"
+        }))
       }
       agent_config {
         plugins_config {
@@ -435,7 +456,7 @@ resource "oci_autoscaling_auto_scaling_configuration" "app" {
     capacity {
       initial = 2
       min     = 2
-      max     = 3 # 3 x 1 OCPU stays inside the 4-OCPU Always Free A1 limit
+      max     = var.app_max_size
     }
     rules {
       display_name = "scale-out"
@@ -485,7 +506,7 @@ resource "oci_mysql_mysql_db_system" "db" {
 resource "oci_bastion_bastion" "bastion" {
   compartment_id               = var.compartment_ocid
   name                         = "threetierbastion"
-  bastion_type                 = "standard"
+  bastion_type                 = "STANDARD"
   target_subnet_id             = oci_core_subnet.this["app"].id
   client_cidr_block_allow_list = [var.admin_cidr]
 }

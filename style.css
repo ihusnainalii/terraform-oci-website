@@ -134,3 +134,30 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .prose h2 { margin: 2.5rem 0 .5rem; font: 400 2rem "Instrument Serif", Georgia, serif; color: var(--ink); }
 footer { width: min(100% - 2.5rem, 1180px); margin: 0 auto; padding: 1.5rem 0 2.5rem; border-top: 1px solid var(--line); font-size: .85rem; color: var(--ink-soft); }
 .how h1 { margin-bottom: 3rem; }
+
+/* ---------- subscribe form ---------- */
+.subscribe { margin-top: clamp(1rem, 3vh, 1.75rem); max-width: 30rem; }
+.subscribe label { display: block; margin-bottom: .5rem; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+.field { display: flex; gap: .5rem; }
+.field input {
+  flex: 1; min-width: 0; min-height: 48px; padding: 0 1rem;
+  font: inherit; color: var(--ink); background: rgba(255, 255, 255, .55);
+  border: 1px solid var(--line); border-radius: 999px;
+  transition: border-color .2s, box-shadow .2s;
+}
+.field input::placeholder { color: #78716c; }
+.field input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(22, 21, 19, .12); }
+.field input[aria-invalid="true"] { border-color: var(--accent); }
+.field button {
+  min-height: 48px; padding: 0 1.4rem; border: 0; border-radius: 999px; cursor: pointer;
+  font: 700 .95rem Manrope, sans-serif; color: var(--paper); background: var(--ink);
+  transition: transform .2s var(--ease), background .2s;
+}
+.field button:hover { background: var(--accent); }
+.field button:active { transform: scale(.97); }
+.field button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.field button:disabled { opacity: .6; cursor: progress; }
+.msg { min-height: 1.4em; margin: .5rem 0 0 1rem; font-size: .9rem; color: var(--ink-soft); }
+.msg[data-state="error"] { color: var(--accent); }
+.msg[data-state="ok"] { color: #166534; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }

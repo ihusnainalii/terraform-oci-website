@@ -43,3 +43,23 @@ provider "registry.terraform.io/oracle/oci" {
     "zh:e0eb89e95edaf1f7495f79be6ba3dba80acbc19bcf083807ed476df7878068f7",
   ]
 }
+
+provider "registry.terraform.io/vancluever/acme" {
+  version     = "3.6.0"
+  constraints = ">= 2.0.0"
+  hashes = [
+    "h1:o8O/Pr3Zph8uqJQp7d5W72E0qwf6s2u3FX+R7XPS/O8=",
+    "zh:0fecb3b788f7eac382b128cb72b8db692132936aeb0625927a96bd1ea0a5901e",
+    "zh:122efd6888263053ac1e726efb1a212e4791b54272cc2e8730efaeb007cff92d",
+    "zh:160d7f59164446470a65a1dd6b61423766c4d362d7ccc48bf01d607355e701b1",
+    "zh:22aef99c47b369f9b40d7f18c2c5cc6dee69e17c4a39aadedbc5fa917df6d92d",
+    "zh:302f3ba2441201e5c8b148aa19aa6a70bdfe8f9eea36463b87ba01720da1b631",
+    "zh:343fd8dfff60c1b70178818798dc87cc5623f0d920d26e8efd939d0acf192936",
+    "zh:46415d0d4ed56a7f01aae4935bc8c72943d38b6870f6d005aa07d34db1ef5ed3",
+    "zh:96a6fbf92d6ff46df3f5bf8b17ba9e21a4d5a1e5223f1cd01fd4f649fe280e77",
+    "zh:99b8e60838dc4fccc8d0a9a03e3e2112fad882db2edf1fb1ded07e69144cc331",
+    "zh:ba69cbb70df5042e00fe3d7ac8cdccec65716cf51cf75510a4cc4c86bf11464f",
+    "zh:bd0778a9b02bbee107048573781408abf7f2f081273ec3d2e63c52004e5887ba",
+    "zh:fff7ce99a177ab6033973df8fd6863cee8ddd17327d5f6d4002173c6b71b1b55",
+  ]
+}

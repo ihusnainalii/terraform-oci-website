@@ -54,10 +54,14 @@ resource "oci_identity_policy" "deployers" {
   compartment_id = var.tenancy_ocid
   name           = "terraform-deployers"
   description    = "Least privilege for Terraform deployers"
-  statements = [
-    for c in oci_identity_compartment.this :
-    "Allow group ${oci_identity_group.deployers.name} to manage all-resources in compartment ${c.name}"
-  ]
+  statements = flatten([
+    for c in oci_identity_compartment.this : [
+      "Allow group ${oci_identity_group.deployers.name} to manage all-resources in compartment ${c.name}",
+      # MySQL HeatWave DB systems attached to an NSG act as themselves (resource principal) to join the NSG and create their VNIC
+      "Allow any-user to {NETWORK_SECURITY_GROUP_UPDATE_MEMBERS} in compartment ${c.name} where all {request.principal.type='mysqldbsystem', request.resource.compartment.id='${c.id}'}",
+      "Allow any-user to {VNIC_CREATE, VNIC_UPDATE, VNIC_ASSOCIATE_NETWORK_SECURITY_GROUP, VNIC_DISASSOCIATE_NETWORK_SECURITY_GROUP} in compartment ${c.name} where all {request.principal.type='mysqldbsystem', request.resource.compartment.id='${c.id}'}",
+    ]
+  ])
 }
 
 resource "oci_budget_budget" "this" {

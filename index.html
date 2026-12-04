@@ -28,6 +28,18 @@
 
     <p class="lead reveal" style="animation-delay:.85s">We're putting the last pieces in place. It won't be long now, so check back soon.</p>
 
+    <form class="subscribe reveal" id="subscribe" style="animation-delay:.95s" novalidate>
+      <label for="email">Get an email when we launch</label>
+      <div class="field">
+        <input id="email" name="email" type="email" inputmode="email" autocomplete="email" required maxlength="254"
+               placeholder="name@example.com" aria-describedby="sub-msg">
+        <button type="submit">Notify me</button>
+      </div>
+      <!-- honeypot: hidden from people, bots fill it in -->
+      <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <p id="sub-msg" class="msg" role="status" aria-live="polite"></p>
+    </form>
+
     <div class="badge reveal" style="animation-delay:1s" aria-hidden="true">
       <svg viewBox="0 0 200 200">
         <defs><path id="circle" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs>
@@ -71,6 +83,49 @@
     }
     const timer = setInterval(update, 1000);
     update();
+
+    // ---- email subscription ----
+    const form = document.getElementById('subscribe');
+    const input = document.getElementById('email');
+    const msg = document.getElementById('sub-msg');
+    const button = form.querySelector('button');
+    const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+
+    function show(text, state) {
+      msg.textContent = text;
+      msg.dataset.state = state;
+      input.setAttribute('aria-invalid', state === 'error');
+    }
+    function check() {
+      const v = input.value.trim();
+      if (!v) return 'Please enter your email address.';
+      if (v.length > 254 || v.includes('..') || !EMAIL.test(v)) return 'That doesn\u2019t look like a valid email address.';
+      return '';
+    }
+    input.addEventListener('input', () => { if (msg.dataset.state === 'error' && !check()) show('', ''); });
+
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      const problem = check();
+      if (problem) { show(problem, 'error'); input.focus(); return; }
+      button.disabled = true;
+      show('Saving\u2026', 'busy');
+      try {
+        const res = await fetch('/api/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: input.value.trim(), website: form.website.value })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) { show(data.message || 'Thanks! You\u2019re on the list.', 'ok'); form.reset(); }
+        else if (res.status === 429) show('Too many attempts. Please wait a minute and try again.', 'error');
+        else show(data.message || 'We couldn\u2019t save that right now. Please try again.', 'error');
+      } catch {
+        show('Network problem. Please check your connection and try again.', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
   </script>
 </body>
 </html>
