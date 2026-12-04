@@ -1,9 +1,10 @@
 # Oracle Cloud (OCI) with Terraform: coming-soon site + 3-tier stack
 
-Two independent Terraform projects:
+Three Terraform folders. Run `bootstrap/` once first, then the other two in any order:
 
 | Folder | What it builds | Cost |
 |---|---|---|
+| `bootstrap/` | Compartments, least-privilege group + policy, budget alerts (run once, as admin) | Free |
 | `/` (root) | Animated 3-page site (`index.html`, `architecture.html`, `about.html` + `style.css`) in a public Object Storage bucket | Always Free |
 | `three-tier/` | HTTPS Load Balancer → auto-scaled app VMs → private MySQL, inside one VCN | Always Free defaults |
 
@@ -34,6 +35,38 @@ flowchart LR
   console["OCI Console"] -. "you upload the public key once" .-> api
   tf["terraform / oci CLI"] --> mac
 ```
+
+---
+
+## 1b. Bootstrap: compartments + access (run once)
+
+A **compartment** is a folder for resources *and* a permission boundary (like an AWS account in an Organization). Everything else is built inside one.
+
+```mermaid
+flowchart TB
+  root["Tenancy (root compartment)"]
+  root --> cs["Compartment: coming-soon"]
+  root --> tt["Compartment: three-tier"]
+  root --- pol["Policy (in root):<br/>Allow group terraform-deployers to<br/>manage all-resources in compartment coming-soon / three-tier"]
+  grp["Group: terraform-deployers"] --- pol
+  user["User: terraform<br/>(API key on your Mac)"] --> grp
+  bud["Budgets: $1/month each<br/>email alert at 100%"] -.-> cs & tt
+```
+
+```bash
+cd bootstrap
+cp terraform.tfvars.example terraform.tfvars   # tenancy OCID, HOME region, alert email
+terraform init && terraform apply              # as a tenancy admin
+```
+
+It prints `compartment_ocids`. Paste each one into `compartment_ocid` in `../terraform.tfvars` and `../three-tier/terraform.tfvars`.
+
+**Least privilege (recommended):** create a user called `terraform` (Identity & Security → Domains → Default → Users) and upload a *new* API key for it. Add its OCID to `deployer_user_ocids` and `apply` again. Then switch `~/.oci/config` to that user's key for the other two folders. It can manage everything inside the two compartments and nothing else (no IAM, billing or other projects), so a leaked key has a small blast radius. Keep your admin login for the Console, with **MFA** on.
+
+Notes:
+- IAM changes only work in your **home region** (Console → Tenancy details). `home_region` must be that region, even if you deploy elsewhere.
+- If your tenancy rejects the group name in the policy, change it to `'Default'/'terraform-deployers'`.
+- `terraform destroy` here removes the compartments only when they're empty, so destroy the other two folders first.
 
 ---
 
@@ -122,7 +155,7 @@ sequenceDiagram
 
 ### Deploy
 
-1. Console → Identity → Compartments → **Create** `three-tier`, copy its OCID.
+1. Run `bootstrap/` (section 1b) and copy the `three-tier` compartment OCID.
 2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` + `/32` for `admin_cidr`).
 3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
 4. Open `app_url`. Refresh: the hostname changes as the LB round-robins.

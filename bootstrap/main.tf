@@ -1,0 +1,87 @@
+# Run ONCE as a tenancy admin. Creates the compartments, a least-privilege group + policy,
+# and a budget alert per compartment. The other folders then run as a user in that group.
+
+terraform {
+  required_providers {
+    oci = { source = "oracle/oci", version = ">= 6.0" }
+  }
+}
+
+variable "tenancy_ocid" { type = string }
+variable "home_region" { type = string } # IAM changes only work in your HOME region (Console > Tenancy details)
+variable "alert_email" { type = string }
+
+variable "compartments" {
+  type    = set(string)
+  default = ["coming-soon", "three-tier"]
+}
+variable "deployer_user_ocids" {
+  type    = list(string)
+  default = [] # existing users to put in the deployer group (e.g. a dedicated "terraform" user)
+}
+variable "monthly_budget_usd" {
+  type    = number
+  default = 1 # alert as soon as anything stops being Always Free
+}
+
+provider "oci" {
+  region              = var.home_region
+  config_file_profile = "DEFAULT"
+}
+
+resource "oci_identity_compartment" "this" {
+  for_each       = var.compartments
+  compartment_id = var.tenancy_ocid
+  name           = each.value
+  description    = "Managed by Terraform (bootstrap)"
+  enable_delete  = true # lets `terraform destroy` remove it (only once it's empty)
+}
+
+resource "oci_identity_group" "deployers" {
+  compartment_id = var.tenancy_ocid
+  name           = "terraform-deployers"
+  description    = "Can manage everything inside the project compartments, nothing else"
+}
+
+resource "oci_identity_user_group_membership" "deployers" {
+  for_each = toset(var.deployer_user_ocids)
+  group_id = oci_identity_group.deployers.id
+  user_id  = each.value
+}
+
+# Policies on compartments must live in the parent (here: the tenancy root).
+resource "oci_identity_policy" "deployers" {
+  compartment_id = var.tenancy_ocid
+  name           = "terraform-deployers"
+  description    = "Least privilege for Terraform deployers"
+  statements = [
+    for c in oci_identity_compartment.this :
+    "Allow group ${oci_identity_group.deployers.name} to manage all-resources in compartment ${c.name}"
+  ]
+}
+
+resource "oci_budget_budget" "this" {
+  for_each       = oci_identity_compartment.this
+  compartment_id = var.tenancy_ocid
+  display_name   = "${each.key}-budget"
+  amount         = var.monthly_budget_usd
+  reset_period   = "MONTHLY"
+  target_type    = "COMPARTMENT"
+  targets        = [each.value.id]
+}
+
+resource "oci_budget_alert_rule" "this" {
+  for_each       = oci_budget_budget.this
+  budget_id      = each.value.id
+  display_name   = "over-budget"
+  type           = "ACTUAL"
+  threshold      = 100
+  threshold_type = "PERCENTAGE"
+  recipients     = var.alert_email
+  message        = "OCI spend in ${each.key} reached its budget."
+}
+
+output "compartment_ocids" {
+  description = "Paste into compartment_ocid in ../terraform.tfvars and ../three-tier/terraform.tfvars"
+  value       = { for k, c in oci_identity_compartment.this : k => c.id }
+}

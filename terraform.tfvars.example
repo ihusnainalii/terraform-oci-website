@@ -1,2 +1,2 @@
-region           = "uk-london-1"
-compartment_ocid = "ocid1.tenancy.oc1..aaaaREPLACE_ME"
+region           = "me-dubai-1"
+compartment_ocid = "ocid1.compartment.oc1..aaaaREPLACE_ME" # bootstrap output: compartment_ocids["coming-soon"]

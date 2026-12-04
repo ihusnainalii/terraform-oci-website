@@ -7,7 +7,7 @@ terraform {
 
 # ---------- inputs ----------
 variable "region" { type = string }
-variable "compartment_ocid" { type = string } # make a "three-tier" compartment in the Console and use its OCID
+variable "compartment_ocid" { type = string } # from ../bootstrap output
 variable "ssh_public_key" { type = string }   # contents of ~/.ssh/id_ed25519.pub
 variable "admin_cidr" { type = string }       # your IP, e.g. "203.0.113.7/32" - only it may use the Bastion
 

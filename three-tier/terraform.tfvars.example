@@ -1,5 +1,5 @@
 region            = "uk-london-1"
-compartment_ocid  = "ocid1.compartment.oc1..aaaaREPLACE_ME"
+compartment_ocid  = "ocid1.compartment.oc1..aaaaREPLACE_ME" # bootstrap output: compartment_ocids["three-tier"]
 ssh_public_key    = "ssh-ed25519 AAAA... you@mac"
 admin_cidr        = "203.0.113.7/32" # curl -s ifconfig.me, then add /32
 db_admin_password = "Change-me-123!"

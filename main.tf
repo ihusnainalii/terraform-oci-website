@@ -5,7 +5,7 @@ terraform {
 }
 
 variable "region" { type = string }           # e.g. "me-dubai-1", "uk-london-1"
-variable "compartment_ocid" { type = string } # root compartment = your tenancy OCID
+variable "compartment_ocid" { type = string } # from bootstrap/ output
 variable "bucket_name" {
   type    = string
   default = "coming-soon-site"
