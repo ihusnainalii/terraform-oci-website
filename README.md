@@ -1,57 +1,167 @@
-# Oracle Cloud (OCI) with Terraform: coming-soon site + 3-tier stack
+# Oracle Cloud Infrastructure (OCI) with Terraform
 
-Three Terraform folders. Run `bootstrap/` once first, then the other two in any order:
+A hands-on OCI project: a 3-page coming-soon website hosted on Object Storage, plus a full 3-tier web stack (load balancer → app servers → database), all built with Terraform and kept inside Always Free.
 
-| Folder | What it builds | Cost |
+| Folder | What it builds | Run |
 |---|---|---|
-| `bootstrap/` | Compartments, least-privilege group + policy, budget alerts (run once, as admin) | Free |
-| `/` (root) | Animated 3-page site (`index.html`, `architecture.html`, `about.html` + `style.css`) in a public Object Storage bucket | Always Free |
-| `three-tier/` | HTTPS Load Balancer → auto-scaled app VMs → private MySQL, inside one VCN | Always Free defaults |
+| `bootstrap/` | Compartments, deployer group + policy, budget alerts | Once, as tenancy admin |
+| `/` (root) | Website (`index.html`, `architecture.html`, `about.html`, `style.css`) in a public bucket | Any time |
+| `three-tier/` | VCN, HTTPS load balancer, auto-scaled app VMs, MySQL, Bastion | Any time |
 
 ---
 
-## 1. Access OCI from your Mac
+## 0. Quick start: provision everything from your Mac
 
-OCI uses an **API signing key** (a key pair), not an access key + secret like AWS.
+```bash
+# 1. Tools
+brew install oci-cli terraform
+
+# 2. Connect to OCI (one time): creates ~/.oci/config + API key
+oci setup config
+#    → upload ~/.oci/oci_api_key_public.pem in Console → My profile → API keys
+oci os ns get                       # prints your namespace = connected
+grep tenancy ~/.oci/config          # your tenancy OCID, needed next
+
+# 3. Compartments + access (one time, as admin)
+cd bootstrap
+cp terraform.tfvars.example terraform.tfvars    # tenancy_ocid, home_region, alert_email
+terraform init
+terraform plan                      # read it: 2 compartments, 1 group, 1 policy, 2 budgets
+terraform apply                     # type "yes"; prints compartment_ocids
+cd ..
+
+# 4. Website
+cp terraform.tfvars.example terraform.tfvars    # region + compartment_ocids["coming-soon"]
+terraform init && terraform apply               # prints url → open it
+
+# 5. 3-tier stack
+cd three-tier
+cp terraform.tfvars.example terraform.tfvars    # compartment_ocids["three-tier"], SSH key, your IP, DB password
+terraform init && terraform apply               # ~15 min (MySQL); prints app_url
+```
+
+Tear down in reverse: `three-tier/` → root → `bootstrap/` (`terraform destroy` in each).
+
+Always run `terraform plan` before `apply` and read what it will create. Nothing is created until you type `yes`.
+
+---
+
+## 1. Learning log
+
+What was built, in order: why each step, what it produced, and where it leads.
+
+### Step 1: A static page on Object Storage
+- **Did:** wrote a single `index.html` and hosted it in a public Object Storage bucket.
+- **Why:** it's the simplest way to put a page online in OCI. No server to patch, nothing to scale, free.
+- **Learned:** Object Storage has a **namespace** (unique per tenancy). A bucket's `access_type = "ObjectRead"` lets anyone read objects without being able to list the bucket. Every object gets an HTTPS URL: `objectstorage.<region>.oraclecloud.com/n/<namespace>/b/<bucket>/o/<object>`.
+- **Leads to:** custom domain + CDN in front of the bucket (section 7).
+
+### Step 2: Terraform instead of clicking
+- **Did:** described the bucket and upload in `main.tf` using the `oracle/oci` provider.
+- **Why:** the whole setup can be recreated, reviewed and destroyed with one command. The code documents itself.
+- **Learned:** `terraform init / plan / apply / destroy`. Data sources (`oci_objectstorage_namespace`) read existing facts. `content_type` matters, or the browser downloads the page instead of showing it.
+
+### Step 3: Accessing OCI from the Mac
+- **Did:** installed the OCI CLI and created an **API signing key** with `oci setup config`.
+- **Why:** OCI authenticates API calls with a key pair. The private key stays on the laptop and the public key is uploaded to your user. Terraform and the CLI share `~/.oci/config`.
+- **Learned:** user OCID, tenancy OCID, region, fingerprint. `oci os ns get` is the quick "am I connected?" test.
+
+### Step 4: A 3-tier stack
+- **Did:** built `three-tier/`: a VCN with one public and two private subnets, a load balancer, an instance pool of app VMs that autoscales on CPU, MySQL HeatWave, and a Bastion.
+- **Why:** this is the standard shape of a production web app. Only the load balancer faces the internet, the app tier is private and scalable, and the data tier is the most isolated.
+- **Learned:**
+  - **VCN** = your private network. **Subnets are regional** (they span every availability domain).
+  - **Internet Gateway** (inbound/outbound for public subnets), **NAT Gateway** (outbound only for private subnets), **Service Gateway** (reach OCI services such as Object Storage and package repos without the internet).
+  - **Availability Domains** are data centres in a region. **Fault Domains** are separate hardware groups inside one. Many regions have a single AD, so spreading VMs across 3 fault domains is how you get HA there.
+  - Autoscaling has three parts: **Instance Configuration** (the template) → **Instance Pool** (the group) → **Autoscaling Configuration** (the CPU rules).
+  - **Bastion service** = managed, time-limited SSH sessions, so no VM ever needs a public IP.
+
+### Step 5: Network security
+- **Did:** created one NSG per tier (`lb-nsg`, `app-nsg`, `db-nsg`) whose rules reference each other, and stripped the VCN's default security list.
+- **Why:** the default security list allows SSH from the whole internet. NSGs that reference other NSGs keep working when autoscaling adds VMs with new IPs.
+- **Learned:** **NSG** = firewall attached to a resource's network card. **Security List** = firewall attached to a subnet. Both apply (they add together), so we left the subnet list nearly empty and let the NSGs decide.
+
+### Step 6: HTTPS everywhere
+- **Did:** added a TLS listener on 443 with a certificate on the load balancer, and turned port 80 into a 301 redirect to 443.
+- **Why:** browsers flag plain HTTP, and credentials or cookies must never cross the internet unencrypted.
+- **Learned:** TLS terminates at the load balancer, and traffic inside the private VCN to the VMs is plain HTTP. LB certificates are **immutable**, so the certificate name includes a hash of the cert and a renewal creates a new one before the old is removed (no downtime). With no domain yet, a self-signed cert is generated (encrypted, but the browser warns).
+
+### Step 7: The website grows
+- **Did:** redesigned the page (editorial light theme, motion), added SVG architecture diagrams, and split it into Home / Architecture / About with a shared `style.css`. The home page fits one screen with no scrolling.
+- **Why:** a real site has several pages and shared styles, and the diagrams document the infrastructure.
+- **Learned:** Terraform `for_each` over `fileset()` uploads every `*.html` and `*.css` with the right `content_type`, so adding a page is just adding a file. Relative links work between objects in the same bucket.
+
+### Step 8: Compartments and access control
+- **Did:** built `bootstrap/`, which creates the `coming-soon` and `three-tier` compartments, a `terraform-deployers` group, a policy scoped to those compartments, and a $1 budget alert on each.
+- **Why:** running everything as the tenancy admin in the root compartment means one leaked key can do anything. Compartments plus a scoped policy limit the blast radius, and budgets catch surprise costs.
+- **Learned:** see section 3. Resources live in compartments, users and groups live in the tenancy, and policies connect the two. IAM changes only work in the **home region**.
+
+### Where this goes next
+1. **Apply it:** follow section 0, then confirm the site URL and the LB round-robin.
+2. **Real domain + certificate:** Let's Encrypt cert on the LB, DNS records pointing at it (section 6).
+3. **CDN** in front of the bucket and LB (section 7).
+4. **Remote state:** store `terraform.tfstate` in a private Object Storage bucket so it isn't only on one laptop.
+5. **CI/CD:** run `terraform plan` on pull requests and `apply` on merge, using the least-privilege deployer user.
+6. **A real app tier:** replace the nginx demo page with an app that reads and writes MySQL. Keep the DB password in **OCI Vault**.
+7. **Observability:** Monitoring alarms (LB unhealthy backends, high CPU) and Logging for LB access logs.
+8. **WAF** on the load balancer for common attack filtering.
+
+---
+
+## 2. Access OCI from your Mac
 
 ```bash
 brew install oci-cli
 oci setup config          # asks for user OCID, tenancy OCID, region; creates ~/.oci/oci_api_key.pem
 ```
 
-- **User OCID**: Console → profile icon → My profile → OCID
-- **Tenancy OCID**: profile icon → Tenancy → OCID
+- **User OCID:** Console → profile icon → My profile → OCID
+- **Tenancy OCID:** profile icon → Tenancy → OCID
+- **Region:** the region shown top-right in the Console (e.g. `me-dubai-1`)
 - Upload the **public** key: My profile → API keys → Add API key → paste `~/.oci/oci_api_key_public.pem`
 
 ```bash
-oci os ns get             # works = you're connected
+oci os ns get             # prints your namespace = you're connected
 ```
-
-Terraform reads the same `~/.oci/config`, so nothing else is needed.
 
 ```mermaid
 flowchart LR
   mac["Your Mac<br/>~/.oci/config + private key"] -- "signed API calls" --> api["OCI API<br/>(region endpoint)"]
-  console["OCI Console"] -. "you upload the public key once" .-> api
+  console["OCI Console"] -. "public key uploaded once" .-> api
   tf["terraform / oci CLI"] --> mac
 ```
 
+Keep `~/.oci/oci_api_key.pem` at `chmod 600` and never share it. Turn on **MFA** for your Console login.
+
 ---
 
-## 1b. Bootstrap: compartments + access (run once)
+## 3. Bootstrap: compartments and access (`bootstrap/`)
 
-A **compartment** is a folder for resources *and* a permission boundary (like an AWS account in an Organization). Everything else is built inside one.
+### How OCI access control fits together
+
+- **Tenancy:** your whole account. Also the *root compartment*.
+- **Compartment:** a folder for **resources** and a permission boundary. Holds the VCN, subnets, NSGs, LB, VMs, database, buckets.
+- **Users and groups:** live at tenancy level (in an Identity Domain), **not** inside compartments.
+- **Policy:** the link. It says *who* (a group) can do *what* (verbs on resources) *where* (a compartment).
+
+```
+Allow group terraform-deployers to manage all-resources in compartment three-tier
+```
 
 ```mermaid
 flowchart TB
   root["Tenancy (root compartment)"]
-  root --> cs["Compartment: coming-soon"]
-  root --> tt["Compartment: three-tier"]
-  root --- pol["Policy (in root):<br/>Allow group terraform-deployers to<br/>manage all-resources in compartment coming-soon / three-tier"]
-  grp["Group: terraform-deployers"] --- pol
-  user["User: terraform<br/>(API key on your Mac)"] --> grp
-  bud["Budgets: $1/month each<br/>email alert at 100%"] -.-> cs & tt
+  root --> cs["Compartment: coming-soon<br/>bucket + pages"]
+  root --> tt["Compartment: three-tier<br/>VCN, LB, VMs, MySQL, Bastion"]
+  root --- pol["Policy (in root):<br/>manage all-resources in coming-soon / three-tier"]
+  user["User: terraform<br/>(API key)"] --> grp["Group: terraform-deployers"]
+  grp --- pol
+  bud["Budgets: $1/month each<br/>email at 100%"] -.-> cs & tt
 ```
+
+A user can be in several groups and gets their combined access. Different groups can get different access to the same compartment (for example `read all-resources` vs `manage mysql-family`).
+
+### Run it
 
 ```bash
 cd bootstrap
@@ -59,18 +169,18 @@ cp terraform.tfvars.example terraform.tfvars   # tenancy OCID, HOME region, aler
 terraform init && terraform apply              # as a tenancy admin
 ```
 
-It prints `compartment_ocids`. Paste each one into `compartment_ocid` in `../terraform.tfvars` and `../three-tier/terraform.tfvars`.
+Copy the printed `compartment_ocids` into `compartment_ocid` in `../terraform.tfvars` and `../three-tier/terraform.tfvars`.
 
-**Least privilege (recommended):** create a user called `terraform` (Identity & Security → Domains → Default → Users) and upload a *new* API key for it. Add its OCID to `deployer_user_ocids` and `apply` again. Then switch `~/.oci/config` to that user's key for the other two folders. It can manage everything inside the two compartments and nothing else (no IAM, billing or other projects), so a leaked key has a small blast radius. Keep your admin login for the Console, with **MFA** on.
+**Least privilege:** create a user `terraform` (Identity & Security → Domains → Default → Users), upload a new API key for it, put its OCID in `deployer_user_ocids` and `apply` again. Use that user's key for the other folders. It can manage everything in the two compartments and nothing else.
 
 Notes:
-- IAM changes only work in your **home region** (Console → Tenancy details). `home_region` must be that region, even if you deploy elsewhere.
-- If your tenancy rejects the group name in the policy, change it to `'Default'/'terraform-deployers'`.
-- `terraform destroy` here removes the compartments only when they're empty, so destroy the other two folders first.
+- `home_region` must be your tenancy's **home region** (Console → Tenancy details), even if you deploy elsewhere.
+- If the policy rejects the group name, write it as `'Default'/'terraform-deployers'`.
+- Destroy the other folders first: a compartment can only be deleted when it's empty.
 
 ---
 
-## 2. Coming-soon page (root folder)
+## 4. Website (root folder)
 
 ```mermaid
 flowchart LR
@@ -79,15 +189,17 @@ flowchart LR
 ```
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # region + tenancy OCID
-terraform init && terraform apply              # prints the page URL
+cp terraform.tfvars.example terraform.tfvars   # region + coming-soon compartment OCID
+terraform init && terraform apply              # prints the URL
 ```
 
-Edit any page (launch date is `LAUNCH` in `index.html`), then re-run `terraform apply`. To add a page, drop a new `.html` file in the root and add it to the `<nav>` in each page; Terraform uploads every `*.html` and `*.css` automatically. The bucket URL is already HTTPS. For your own domain on HTTPS, see section 5 (CDN).
+- Launch date: `LAUNCH` in the `<script>` of `index.html`.
+- New page: add an `.html` file in the root and a link in each page's `<nav>`. Terraform uploads it automatically.
+- Re-run `terraform apply` after any edit.
 
 ---
 
-## 3. 3-tier stack (`three-tier/`)
+## 5. 3-tier stack (`three-tier/`)
 
 ### Architecture
 
@@ -95,21 +207,23 @@ Edit any page (launch date is `LAUNCH` in `index.html`), then re-run `terraform 
 flowchart TB
   user(["Visitors"]) -- "HTTPS 443<br/>(80 → 301 → 443)" --> igw["Internet Gateway"]
 
+  subgraph comp["Compartment: three-tier"]
   subgraph vcn["VCN 10.0.0.0/16"]
     subgraph pub["Public subnet 10.0.1.0/24"]
-      lb["Load Balancer (flexible, 10 Mbps)<br/>TLS terminates here"]
+      lb["Load Balancer (flexible, 10 Mbps)<br/>TLS terminates here · lb-nsg"]
     end
     subgraph app["App subnet 10.0.2.0/24 (private)"]
-      vm1["App VM · FD-1<br/>nginx"]
-      vm2["App VM · FD-2<br/>nginx"]
+      vm1["App VM · FD-1 · app-nsg"]
+      vm2["App VM · FD-2 · app-nsg"]
       vm3["App VM · FD-3<br/>(autoscale, CPU > 70%)"]
-      bastion["Bastion service"]
+      bastion["Bastion"]
     end
     subgraph db["DB subnet 10.0.3.0/24 (private)"]
-      mysql[("MySQL HeatWave")]
+      mysql[("MySQL HeatWave · db-nsg")]
     end
     nat["NAT Gateway"]
     sgw["Service Gateway"]
+  end
   end
 
   igw --> lb
@@ -122,7 +236,18 @@ flowchart TB
   admin(["You (admin_cidr only)"]) -. "managed SSH session" .-> bastion
 ```
 
-### Firewall rules (Network Security Groups)
+### Three kinds of "security", three different jobs
+
+| | Controls | Attached to | In this repo |
+|---|---|---|---|
+| **IAM policy** | Who can create, change or delete resources | Groups (lives in the root compartment) | `bootstrap/` |
+| **NSG** | Which traffic reaches a resource | A resource's network card (LB, VM, DB) | `lb-nsg`, `app-nsg`, `db-nsg` |
+| **Security List** | Which traffic enters a subnet | A subnet | Default list stripped to egress + ICMP |
+
+Where the NSGs are attached in `three-tier/main.tf`:
+- **Load Balancer:** `network_security_group_ids = [local.nsg.lb]`
+- **App VMs** (instance configuration): `create_vnic_details { nsg_ids = [local.nsg.app] }`
+- **MySQL:** `nsg_ids = [local.nsg.db]`
 
 ```mermaid
 flowchart LR
@@ -132,9 +257,7 @@ flowchart LR
   appn -- "3306, 33060" --> dbn["db-nsg"]
 ```
 
-Nothing else gets in: the VCN's default security list (which normally allows SSH from anywhere) is stripped to egress-only + ICMP path-MTU.
-
-### Request flow (HTTPS)
+### Request flow
 
 ```mermaid
 sequenceDiagram
@@ -155,80 +278,54 @@ sequenceDiagram
 
 ### Deploy
 
-1. Run `bootstrap/` (section 1b) and copy the `three-tier` compartment OCID.
-2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` + `/32` for `admin_cidr`).
+1. Run `bootstrap/` (section 3) and copy the `three-tier` compartment OCID.
+2. `cd three-tier && cp terraform.tfvars.example terraform.tfvars` and fill it in (`curl -s ifconfig.me` plus `/32` for `admin_cidr`; `cat ~/.ssh/id_ed25519.pub` for `ssh_public_key`, or create one with `ssh-keygen -t ed25519`).
 3. `terraform init && terraform apply` (MySQL takes ~10-15 min).
-4. Open `app_url`. Refresh: the hostname changes as the LB round-robins.
+4. Open `app_url` and refresh: the hostname changes as the LB round-robins.
 
-SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there `mysql -h <db_private_ip> -u admin -p` proves app → DB.
+SSH to an app VM: Console → Bastion → `threetierbastion` → Create session → *Managed SSH* → pick an instance → copy the command. From there, `mysql -h <db_private_ip> -u admin -p` proves the app → DB path.
 
-### HTTPS certificate
+### Gotchas
+- `Out of host capacity` on A1: no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
+- `terraform destroy` removes the whole stack. The compartment stays (it belongs to `bootstrap/`).
+- `terraform.tfstate` contains the DB password and the self-signed key. It's git-ignored, so keep it that way.
 
-All browser traffic is HTTPS: port 80 only answers with a `301` redirect to 443, and TLS terminates at the Load Balancer.
+---
 
-- **No domain yet (default)**: Terraform generates a **self-signed** cert. Traffic is encrypted, but the browser shows a warning.
-- **Your own domain**: get a real cert and point Terraform at it:
+## 6. HTTPS certificate
+
+All browser traffic is HTTPS: port 80 only answers with a 301 redirect to 443.
+
+- **No domain yet (default):** a self-signed certificate is generated. Traffic is encrypted, but the browser shows a warning.
+- **Your own domain:**
 
   ```bash
   brew install certbot
   sudo certbot certonly --manual --preferred-challenges dns -d www.example.com
-  # add the TXT record it shows at your DNS provider, then:
   ```
+  Add the TXT record certbot shows at your DNS provider, then:
   ```hcl
-  # terraform.tfvars
+  # three-tier/terraform.tfvars
   tls_cert_file = "/etc/letsencrypt/live/www.example.com/fullchain.pem"
   tls_key_file  = "/etc/letsencrypt/live/www.example.com/privkey.pem"
   ```
-  Then `terraform apply` and create an `A` record `www.example.com → <LB IP>`. Let's Encrypt certs last 90 days: renew, then `apply` again (the cert name follows its hash, so OCI swaps it without downtime).
+  Run `terraform apply` and create an `A` record `www.example.com → <LB IP>` (OCI DNS or any DNS provider). Let's Encrypt certs last 90 days: renew, then `apply` again.
 
-LB → VM traffic stays HTTP inside the private VCN, the usual setup (same as AWS ALB → EC2). If you need end-to-end encryption, add `ssl_configuration` to the backend set and serve TLS from nginx.
-
-The self-signed private key lives in `terraform.tfstate`. That file is git-ignored. Don't commit it.
-
-### Gotchas
-- `Out of host capacity` on A1 = no free ARM capacity in that AD. Retry later, or set `app_shape = "VM.Standard.E4.Flex"` (paid, cents/hour).
-- `terraform destroy` removes everything except the compartment (delete that in the Console).
+For encryption all the way to the VMs, add `ssl_configuration` to the backend set and serve TLS from nginx.
 
 ---
 
-## 4. AWS → OCI cheat sheet
+## 7. CDN and a private load balancer
 
-| Concept | AWS | OCI |
-|---|---|---|
-| Account | Account / Organization | **Tenancy** |
-| Resource grouping + IAM boundary | Accounts / tags | **Compartments** |
-| Zones | Availability Zones | **Availability Domains** + **Fault Domains** (many regions have 1 AD) |
-| Network | VPC | **VCN** |
-| Subnet | Per AZ | **Regional** (spans all ADs) |
-| Internet / private egress | IGW / NAT GW | Internet Gateway / NAT Gateway |
-| Reach S3 privately | VPC Gateway Endpoint | **Service Gateway** |
-| Instance firewall | Security Group | **Network Security Group** |
-| Subnet firewall | NACL | **Security List** |
-| L7 / L4 load balancer | ALB / NLB | **Load Balancer** / Network Load Balancer |
-| VM | EC2 | **Compute Instance** |
-| Auto Scaling | Launch Template + ASG | **Instance Configuration + Instance Pool + Autoscaling Config** |
-| Managed DB | RDS | **MySQL HeatWave** / PostgreSQL / Autonomous DB |
-| Object storage | S3 | Object Storage |
-| CDN | CloudFront | **none native**: Cloudflare / Akamai (see below) |
-| DNS / TLS certs | Route 53 / ACM | OCI DNS / Certificates |
-| Secrets / keys | Secrets Manager / KMS | **Vault** |
-| SSH jump box | Bastion EC2 / SSM | **Bastion service** |
-| Metrics / logs | CloudWatch | Monitoring + Logging |
-| WAF | AWS WAF | OCI WAF (attaches to the LB) |
-
----
-
-## 5. CloudFront and a private ALB on OCI
-
-**OCI has no CloudFront.** The usual setups:
+OCI has no built-in CDN. The usual setups:
 
 | Option | How | Notes |
 |---|---|---|
-| **Cloudflare** (recommended) | Point your domain's DNS at Cloudflare, proxy (orange cloud) to the LB IP or bucket | Free tier: CDN, caching, HTTPS, DDoS, WAF |
-| Akamai | Through OCI Marketplace / Akamai directly | Enterprise, paid |
-| OCI WAF | `oci_waf_web_app_firewall` on the LB | Firewall only, **no caching** |
+| **Cloudflare** (recommended) | Domain DNS on Cloudflare, proxied to the LB IP or bucket | Free tier: caching, HTTPS, DDoS protection |
+| Akamai | Via OCI Marketplace | Enterprise, paid |
+| OCI WAF | `oci_waf_web_app_firewall` on the LB | Filtering only, **no caching** |
 
-**Private load balancer** (like an internal ALB behind CloudFront VPC origins): set `is_private = true` on `oci_load_balancer_load_balancer` and put it in a private subnet. It then has no public IP, so something public has to reach it:
+**Private load balancer:** set `is_private = true` and place it in a private subnet. It then has no public IP, so something public must reach it:
 
 ```mermaid
 flowchart LR
@@ -239,5 +336,7 @@ flowchart LR
   vms --> db[("MySQL")]
 ```
 
-- **Cloudflare Tunnel** (closest to CloudFront + private ALB): a small `cloudflared` VM in a private subnet connects *outbound* to Cloudflare through the NAT. Nothing in the VCN has a public IP and no inbound 443 is opened. Needs a domain on Cloudflare.
-- **Public NLB → private LB**: a public Network Load Balancer forwards 443 to the private LB. No CDN, but the L7 LB stays private.
+- **Cloudflare Tunnel:** a small `cloudflared` VM connects *outbound* through the NAT gateway. Nothing in the VCN has a public IP and no inbound 443 is opened. Needs a domain on Cloudflare.
+- **Public Network Load Balancer → private LB:** keeps the L7 load balancer private. No caching.
+
+This repo keeps the load balancer **public** (in the public subnet). The above is for reference.
